@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Points Colis</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <form id="recherche" autocomplete="off">
+      <input id="adresse" type="search" placeholder="Adresse, ville ou code postal…" enterkeyhint="search">
+      <button type="submit" aria-label="Rechercher">🔍</button>
+      <button type="button" id="btnGps" aria-label="Ma position">📍</button>
+      <button type="button" id="btnMenu" aria-label="Plus">⋮</button>
+    </form>
+    <ul id="suggestions" hidden></ul>
+    <div id="mode">
+      <button data-m="depot">📤 Déposer</button>
+      <button data-m="retrait">📥 Retirer</button>
+      <button data-m="tous">Tous</button>
+    </div>
+    <div id="filtres"></div>
+  </header>
+
+  <div id="carte"></div>
+
+  <button id="btnZone" hidden>🔄 Rechercher dans cette zone</button>
+  <div id="statut">Recherche de ta position…</div>
+  <div id="legende">
+    <span><i style="background:var(--ouvert)"></i>Ouvert</span>
+    <span><i style="background:var(--bientot)"></i>Ferme bientôt</span>
+    <span><i style="background:var(--ferme)"></i>Fermé</span>
+    <span><i style="background:var(--inconnu)"></i>Horaires ?</span>
+  </div>
+
+  <section id="fiche" hidden></section>
+  <section id="menu" hidden></section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="horaires.js"></script>
+  <script src="transporteurs.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

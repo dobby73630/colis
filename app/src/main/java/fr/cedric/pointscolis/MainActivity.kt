@@ -1,0 +1,130 @@
+package fr.cedric.pointscolis
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.GeolocationPermissions
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+    private var geoCallback: GeolocationPermissions.Callback? = null
+    private var geoOrigin: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor("#1F2A37")
+
+        web = WebView(this)
+        setContentView(web)
+
+        // Sert les fichiers de assets/ sous une adresse https (nécessaire pour le GPS du WebView)
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            setGeolocationEnabled(true)
+            userAgentString = "$userAgentString PointsColis/0.5"
+        }
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (url.host == "appassets.androidplatform.net") return false
+                // Liens externes (itinéraire, Google Maps…) : ouverts dans l'appli adaptée
+                ouvrirExterne(url)
+                return true
+            }
+        }
+
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                if (hasLocation()) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    geoOrigin = origin
+                    geoCallback = callback
+                    requestPermissions(
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                        REQ_LOC
+                    )
+                }
+            }
+        }
+
+        if (savedInstanceState == null) {
+            web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        } else {
+            web.restoreState(savedInstanceState)
+        }
+    }
+
+    // Ouvre un lien dans l'appli adaptée ; si Google Maps est absent, repli sur l'itinéraire web
+    private fun ouvrirExterne(url: Uri) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, url)
+            if (url.scheme == "google.navigation") intent.setPackage("com.google.android.apps.maps")
+            if (url.scheme == "geo") {
+                startActivity(Intent.createChooser(intent, "Naviguer avec…"))
+            } else {
+                startActivity(intent)
+            }
+        } catch (_: ActivityNotFoundException) {
+            if (url.scheme == "google.navigation") {
+                val dest = url.schemeSpecificPart.substringAfter("q=").substringBefore("&")
+                val mode = if (url.schemeSpecificPart.contains("mode=w")) "walking" else "driving"
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$dest&travelmode=$mode")))
+                } catch (_: ActivityNotFoundException) { }
+            }
+        }
+    }
+
+    private fun hasLocation(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOC) {
+            geoCallback?.invoke(geoOrigin, hasLocation(), false)
+            geoCallback = null
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // Ferme d'abord la fiche d'un point si elle est ouverte
+        web.evaluateJavascript("window.handleBack ? handleBack() : false") { res ->
+            if (res != "true") {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
+        }
+    }
+
+    companion object { private const val REQ_LOC = 42 }
+}
