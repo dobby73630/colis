@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -24,10 +27,33 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
         window.statusBarColor = Color.parseColor("#1F2A37")
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.parseColor("#1F2A37")
 
         web = WebView(this)
-        setContentView(web)
+        // Conteneur sombre : la zone sous la barre d'état et la barre de navigation reste foncée
+        val racine = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#1F2A37"))
+            addView(web, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        setContentView(racine)
+
+        // Android 15+ affiche l'appli bord à bord : on décale le contenu des barres système et du clavier
+        racine.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
 
         // Sert les fichiers de assets/ sous une adresse https (nécessaire pour le GPS du WebView)
         val loader = WebViewAssetLoader.Builder()
@@ -38,7 +64,7 @@ class MainActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             setGeolocationEnabled(true)
-            userAgentString = "$userAgentString PointsColis/0.5"
+            userAgentString = "$userAgentString PointsColis/0.7"
         }
 
         web.webViewClient = object : WebViewClient() {

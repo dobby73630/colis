@@ -11,10 +11,20 @@ const sauver = () => { try { localStorage.setItem(PREF_CLE, JSON.stringify(prefs
 
 // ---------- Carte ----------
 const carte = L.map('carte', { zoomControl: false }).setView([46.6, 2.4], 6);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-  maxZoom: 19, subdomains: 'abcd',
-  attribution: '© OpenStreetMap · © CARTO'
-}).addTo(carte);
+const FONDS = [
+  { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', opt: { subdomains: 'abc', maxZoom: 19, attribution: '© OpenStreetMap France' } },
+  { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opt: { maxZoom: 19, attribution: '© OpenStreetMap' } }
+];
+let fondIdx = 0, fond = null, erreursFond = 0;
+function poserFond() {
+  if (fond) fond.remove();
+  erreursFond = 0;
+  fond = L.tileLayer(FONDS[fondIdx].url, FONDS[fondIdx].opt).addTo(carte);
+  fond.on('tileerror', () => {
+    if (++erreursFond >= 4 && fondIdx < FONDS.length - 1) { fondIdx++; poserFond(); }
+  });
+}
+poserFond();
 const calque = L.layerGroup().addTo(carte);
 let marqueurMoi = null, cercle = null;
 let points = [];          // points chargés
@@ -65,10 +75,10 @@ function dessinerFiltres() {
   r.className = 'puce rayon';
   r.textContent = '⭕ ' + (prefs.rayon / 1000) + ' km';
   r.onclick = () => {
-    const choix = [1000, 2000, 5000, 10000];
+    const choix = [1000, 2000, 5000, 10000, 20000];
     prefs.rayon = choix[(choix.indexOf(prefs.rayon) + 1) % choix.length];
     sauver(); dessinerFiltres();
-    if (centreRecherche) chercher(centreRecherche);
+    if (centreRecherche) chercher(centreRecherche, false);
   };
   f.appendChild(r);
 }
@@ -88,6 +98,8 @@ function requete(lat, lon, r) {
   nwr${a}[~"^(post_office|parcel_pickup|parcel_mail_in)(:brand)?$"~"."];
   nwr${a}["brand"~"Mondial Relay|InPost|Vinted|Relais Colis|Pickup|Chronopost|UPS Access|DPD",i];
   nwr${a}["operator"~"Mondial Relay|InPost|Vinted|Relais Colis|Pickup|Chronopost|UPS|DPD",i];
+  nwr${a}["name"~"Mondial Relay|Relais Colis|Relais Pickup|Point Relais|Relais Poste|Vinted Go|Locker|Consigne",i];
+  nwr${a}["post_office"];
 );
 out center tags;`;
 }
@@ -134,14 +146,16 @@ function allerA(lat, lon, nom) {
   chercher(c);
 }
 
-async function chercher(centre) {
+let derniereRecherche = 0;
+async function chercher(centre, auto = true) {
   centreRecherche = centre;
+  derniereRecherche = Date.now();
   $('#btnZone').hidden = true;
   fermerFiche();
   statut('Recherche des points relais…');
   if (cercle) cercle.remove();
   cercle = L.circle(centre, { radius: prefs.rayon, color: '#2563EB', weight: 1, fillOpacity: 0.04, interactive: false }).addTo(carte);
-  carte.fitBounds(cercle.getBounds(), { padding: [10, 10] });
+  carte.fitBounds(cercle.getBounds(), { padding: [10, 10], animate: false });
   try {
     const data = await interroger(requete(centre.lat, centre.lng, prefs.rayon));
     const vus = new Set();
@@ -165,7 +179,16 @@ async function chercher(centre) {
         type: TY.find(x => x.id === ty).nom
       });
     }
+    if (!points.length && auto) {
+      const plus = [2000, 5000, 10000, 20000].find(r => r > prefs.rayon);
+      if (plus) {
+        prefs.rayon = plus; sauver(); dessinerFiltres();
+        statut(`Rien à proximité, élargissement à ${plus / 1000} km…`);
+        return chercher(centre, true);
+      }
+    }
     afficher();
+    $('#btnZone').hidden = true;
   } catch (e) {
     statut('⚠️ Serveur de cartes indisponible, réessaie dans un instant.');
   }
@@ -272,7 +295,7 @@ $('#btnMenu').onclick = () => {
     <h3>Compléter la recherche</h3>
     <p class="note">OpenStreetMap ne connaît pas tous les points relais. Ouvre la même zone dans Google Maps pour un transporteur :</p>
     ${liens.map((l, i) => `<button class="lien" data-i="${i}" style="--c:${l.t.couleur}">${esc(l.g)}</button>`).join('')}
-    <p class="note" style="font-size:11px">Points Colis v0.5 — carte © OpenStreetMap / CARTO</p>`;
+    <p class="note" style="font-size:11px">Points Colis v0.7 — carte © OpenStreetMap</p>`;
   m.querySelectorAll('button.lien').forEach(b => {
     const l = liens[+b.dataset.i];
     b.onclick = () => ouvrirLien(`https://www.google.com/maps/search/${encodeURIComponent(l.g)}/@${c.lat.toFixed(5)},${c.lng.toFixed(5)},15z`);
@@ -333,6 +356,7 @@ $('#recherche').onsubmit = async ev => {
 carte.on('click', () => { fermerFiche(); $('#menu').hidden = true; $('#suggestions').hidden = true; });
 carte.on('moveend', () => {
   if (!centreRecherche) return;
+  if (Date.now() - derniereRecherche < 1500) return;
   $('#btnZone').hidden = carte.getCenter().distanceTo(centreRecherche) < prefs.rayon * 0.6;
 });
 $('#btnZone').onclick = () => {

@@ -1,4 +1,4 @@
-# Points Colis — v0.5
+# Points Colis — v0.7
 
 Carte des points relais autour de toi (GPS ou adresse), filtrables par transporteur,
 colorés selon l'ouverture, avec les horaires au clic.
@@ -31,6 +31,6 @@ colorés selon l'ouverture, avec les horaires au clic.
 - Symbole ▦ = consigne automatique (locker)
 
 ## Sources
-- Points et horaires : OpenStreetMap (via Overpass) — gratuit mais incomplet
+- Points et horaires : OpenStreetMap (via Overpass), rayon élargi automatiquement jusqu'à 20 km si rien autour — gratuit mais incomplet
 - Adresses : Nominatim (OpenStreetMap)
 - Menu ⋮ : ouvre la même zone dans Google Maps pour chaque transporteur
