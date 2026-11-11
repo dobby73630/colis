@@ -11,8 +11,8 @@ android {
         applicationId = "fr.cedric.pointscolis"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 10
+        versionName = "0.10"
     }
 
     // Clé de signature FIXE : les mises à jour s'installent par-dessus sans désinstaller.

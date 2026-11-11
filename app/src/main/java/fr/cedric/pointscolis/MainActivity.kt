@@ -9,6 +9,11 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.webkit.GeolocationPermissions
@@ -64,8 +69,9 @@ class MainActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             setGeolocationEnabled(true)
-            userAgentString = "$userAgentString PointsColis/0.7"
+            userAgentString = "$userAgentString PointsColis/0.10"
         }
+        web.addJavascriptInterface(Pont(), "Natif")
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -121,6 +127,37 @@ class MainActivity : Activity() {
                         Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$dest&travelmode=$mode")))
                 } catch (_: ActivityNotFoundException) { }
             }
+        }
+    }
+
+    // Requêtes HTTP faites par le téléphone (pas de blocage CORS du navigateur intégré)
+    inner class Pont {
+        @JavascriptInterface
+        fun requete(id: String, methode: String, url: String, entetesJson: String, corps: String) {
+            Thread {
+                var code = 0
+                var texte: String
+                try {
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.requestMethod = methode
+                    c.connectTimeout = 20000
+                    c.readTimeout = 30000
+                    val entetes = JSONObject(entetesJson)
+                    for (k in entetes.keys()) c.setRequestProperty(k, entetes.getString(k))
+                    if (methode == "POST") {
+                        c.doOutput = true
+                        c.outputStream.use { it.write(corps.toByteArray(Charsets.UTF_8)) }
+                    }
+                    code = c.responseCode
+                    val flux = if (code in 200..299) c.inputStream else c.errorStream
+                    texte = flux?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    c.disconnect()
+                } catch (e: Exception) {
+                    texte = e.toString()
+                }
+                val b64 = Base64.encodeToString(texte.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                web.post { web.evaluateJavascript("window.__reponseNative('$id',$code,'$b64')", null) }
+            }.start()
         }
     }
 

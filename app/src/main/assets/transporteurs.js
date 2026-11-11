@@ -6,7 +6,7 @@
     { id: 'laposte', label: 'Colissimo / La Poste', court: 'LP', couleur: '#E8B400',
       re: /la ?poste|colissimo|relais poste|agence postale|bureau de poste/i, gmaps: ['Point Colissimo La Poste'] },
     { id: 'chrono', label: 'Chronopost Shop2Shop (Pickup)', court: 'CP', couleur: '#0B5FB0',
-      re: /chronopost|pickup|shop ?2 ?shop/i, gmaps: ['Relais Pickup', 'Consigne Pickup'] },
+      re: /chronopost|pickup|shop ?2 ?shop/i, gmaps: ['Relais Pickup', 'Chronopost Pickup'] },
     { id: 'relais', label: 'Relais Colis / UPS / DPD', court: 'RC', couleur: '#7A3FB8',
       re: /relais ?colis|\bups\b|dpd|access ?point/i, gmaps: ['Relais Colis', 'UPS Access Point', 'DPD Pickup'] },
     { id: 'autre', label: 'Autres', court: '?', couleur: '#7B8794', re: null, gmaps: [] }

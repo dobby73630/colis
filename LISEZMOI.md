@@ -1,4 +1,4 @@
-# Points Colis — v0.7
+# Points Colis — v0.10
 
 Carte des points relais autour de toi (GPS ou adresse), filtrables par transporteur,
 colorés selon l'ouverture, avec les horaires au clic.
@@ -34,3 +34,25 @@ colorés selon l'ouverture, avec les horaires au clic.
 - Points et horaires : OpenStreetMap (via Overpass), rayon élargi automatiquement jusqu'à 20 km si rien autour — gratuit mais incomplet
 - Adresses : Nominatim (OpenStreetMap)
 - Menu ⋮ : ouvre la même zone dans Google Maps pour chaque transporteur
+
+## Données TomTom (recommandé, gratuit, sans carte bancaire)
+Sans clé, l'appli n'affiche que les points connus d'OpenStreetMap (souvent incomplet).
+Avec une clé TomTom, elle cherche aussi les relais Mondial Relay, Vinted Go, La Poste, Pickup,
+Relais Colis, UPS, avec leurs horaires, sur un fond de carte TomTom.
+
+### Créer la clé (une seule fois, ~5 min)
+1. Va sur https://developer.tomtom.com → **Register** : e-mail + mot de passe, aucune carte bancaire.
+2. Valide l'e-mail de confirmation.
+3. Dans ton tableau de bord (**Dashboard → API Keys**), une clé est créée d'office : copie-la.
+4. Dans l'appli : menu **⋮** → colle la clé → **Tester et enregistrer**.
+
+### Consommation
+- Chaque nouvelle zone (déplacement de plus de 3 km) = 6 recherches.
+- Les résultats sont gardés 7 jours sur le téléphone.
+- TomTom offre 2 500 recherches par mois (~400 nouvelles zones). Sans carte bancaire,
+  rien ne peut t'être facturé : au pire la recherche s'arrête jusqu'au mois suivant.
+  Le compteur du mois est affiché dans le menu ⋮.
+
+## Liens du menu ⋮
+Chaque transporteur peut être recherché dans la zone sur **DuckDuckGo Maps**, et le bouton
+« Localiser La Poste » ouvre localiser.laposte.fr.
