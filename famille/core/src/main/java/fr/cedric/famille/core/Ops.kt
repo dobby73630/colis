@@ -93,7 +93,7 @@ object Ops {
     }
 
     /** Suggestions pendant la saisie : historique de la liste d'abord, puis catalogue. */
-    fun suggestions(d: AppData, list: ShopList, typed: String, max: Int = 8): List<String> {
+    fun suggestions(d: AppData, list: ShopList, typed: String, max: Int = 10): List<String> {
         val q = norm(typed)
         val inList = d.itemsOf(list.id).filter { !it.checked }.map { norm(it.name) }.toSet()
         val out = LinkedHashMap<String, String>()
@@ -107,10 +107,17 @@ object Ops {
             histL.filter { it.count >= 2 }.forEach { accept(it.name) }
             return out.values.take(max)
         }
+        val words = q.split(" ")
+        fun wordMatch(name: String): Boolean {
+            val ws = norm(name).split(" ", "'", "-")
+            return words.all { w -> ws.any { it.startsWith(w) } }
+        }
+        val cat = Catalog.products(list.type)
         histL.filter { norm(it.name).startsWith(q) }.forEach { accept(it.name) }
-        Catalog.products(list.type).filter { norm(it).startsWith(q) }.forEach { accept(it) }
-        histL.filter { norm(it.name).contains(q) }.forEach { accept(it.name) }
-        Catalog.products(list.type).filter { norm(it).split(" ").any { w -> w.startsWith(q) } }.forEach { accept(it) }
+        cat.filter { norm(it).startsWith(q) }.sortedBy { it.length }.forEach { accept(it) }
+        histL.filter { wordMatch(it.name) }.forEach { accept(it.name) }
+        cat.filter { wordMatch(it) }.sortedBy { it.length }.forEach { accept(it) }
+        if (q.length >= 3) cat.filter { norm(it).contains(q) }.sortedBy { it.length }.forEach { accept(it) }
         return out.values.take(max)
     }
 

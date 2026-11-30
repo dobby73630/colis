@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.cedric.famille.core.AppData
@@ -78,6 +79,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
+import java.time.temporal.WeekFields
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -87,28 +90,33 @@ private val FR = Locale.FRENCH
 @Composable
 fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
     val d by Store.data.collectAsState()
-    var weekStart by remember { mutableStateOf(LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) }
+    var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
     var filter by remember { mutableStateOf("all") }
     var editing by remember { mutableStateOf<Event?>(null) }
     val today = LocalDate.now()
 
-    val from = (selected ?: weekStart).atStartOfDay()
-    val to = if (selected != null) from.plusDays(1) else from.plusDays(42)
-    val occ = occurrences(d.events, from, to).filter { filter == "all" || it.event.concerns(filter) }
-    val weekOcc = occurrences(d.events, weekStart.atStartOfDay(), weekStart.plusDays(7).atStartOfDay())
+    // grille : du lundi de la 1re semaine au dimanche de la dernière
+    val gridStart = month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val gridEnd = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).plusDays(1)
+    val weeks = (java.time.temporal.ChronoUnit.DAYS.between(gridStart, gridEnd) / 7).toInt()
+    val monthOcc = occurrences(d.events, gridStart.atStartOfDay(), gridEnd.atStartOfDay())
+        .filter { filter == "all" || it.event.concerns(filter) }
+    val occ = if (selected != null) monthOcc.filter { it.start.toLocalDate() == selected }
+        else monthOcc.filter { YearMonth.from(it.start) == month && (month != YearMonth.from(today) || !it.start.toLocalDate().isBefore(today)) }
 
     Box(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        weekStart.plusDays(3).format(DateTimeFormatter.ofPattern("MMMM yyyy", FR)).replaceFirstChar { it.uppercase() },
-                        fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                        month.format(DateTimeFormatter.ofPattern("MMMM yyyy", FR)).replaceFirstChar { it.uppercase() },
+                        fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f).clickable { month = YearMonth.now(); selected = null },
                     )
-                    IconButton(onClick = { weekStart = weekStart.minusWeeks(1); selected = null }) { Icon(Icons.Default.KeyboardArrowLeft, "Semaine précédente") }
-                    IconButton(onClick = { weekStart = weekStart.plusWeeks(1); selected = null }) { Icon(Icons.Default.KeyboardArrowRight, "Semaine suivante") }
+                    IconButton(onClick = { month = month.minusMonths(1); selected = null }) { Icon(Icons.Default.KeyboardArrowLeft, "Mois précédent") }
+                    IconButton(onClick = { month = month.plusMonths(1); selected = null }) { Icon(Icons.Default.KeyboardArrowRight, "Mois suivant") }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -117,33 +125,65 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (i in 0 until 7) {
-                        val day = weekStart.plusDays(i.toLong())
-                        val isSel = selected == day
-                        val isToday = day == today
-                        val dots = weekOcc.filter { it.start.toLocalDate() == day }.map { it.event.assignee }.distinct().take(3)
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
-                                .clickable { selected = if (isSel) null else day }
-                                .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            val fg = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            Text(day.format(DateTimeFormatter.ofPattern("EEE", FR)).take(3).uppercase(), fontSize = 11.sp,
-                                color = if (isSel) fg else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${day.dayOfMonth}", fontSize = 16.sp, fontWeight = if (isToday) FontWeight.Black else FontWeight.SemiBold,
-                                color = if (isToday && !isSel) MaterialTheme.colorScheme.primary else fg)
-                            Row(Modifier.height(8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                dots.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSel) fg else memberColor(it))) }
+                val weekField = WeekFields.ISO.weekOfWeekBasedYear()
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(6.dp),
+                ) {
+                    Row {
+                        Text("S", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.width(30.dp))
+                        listOf("L", "M", "M", "J", "V", "S", "D").forEach {
+                            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    for (w in 0 until weeks) {
+                        val monday = gridStart.plusWeeks(w.toLong())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${monday.get(weekField)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
+                            for (i in 0 until 7) {
+                                val day = monday.plusDays(i.toLong())
+                                val inMonth = YearMonth.from(day) == month
+                                val isSel = selected == day
+                                val isToday = day == today
+                                val dots = monthOcc.filter { it.start.toLocalDate() == day }.map { it.event.assignee }.distinct().take(3)
+                                val fg = when {
+                                    isSel -> MaterialTheme.colorScheme.onPrimary
+                                    isToday -> MaterialTheme.colorScheme.primary
+                                    inMonth -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.outline
+                                }
+                                Column(
+                                    Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                        .clickable {
+                                            selected = if (isSel) null else day
+                                            if (!inMonth) month = YearMonth.from(day)
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text("${day.dayOfMonth}", fontSize = 15.sp, color = fg,
+                                        fontWeight = if (isToday) FontWeight.Black else if (inMonth) FontWeight.SemiBold else FontWeight.Normal)
+                                    Row(Modifier.height(7.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        dots.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSel) fg else memberColor(it))) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            item {
+                Text(
+                    if (selected != null) selected!!.format(DateTimeFormatter.ofPattern("EEEE d MMMM", FR)).replaceFirstChar { it.uppercase() }
+                    else if (month == YearMonth.from(today)) "À venir ce mois-ci" else "Rendez-vous du mois",
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp),
+                )
+            }
             if (occ.isEmpty()) item {
-                Text(if (selected != null) "Rien ce jour-là." else "Aucun rendez-vous à venir.",
+                Text(if (selected != null) "Rien ce jour-là." else "Aucun rendez-vous.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
             }
             items(occ, key = { it.event.id + it.startMs }) { o ->

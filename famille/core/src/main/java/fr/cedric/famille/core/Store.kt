@@ -77,6 +77,7 @@ object Store {
         initialized = true
         app = context.applicationContext
         prefs = app.getSharedPreferences("famille", Context.MODE_PRIVATE)
+        Catalog.load(app)
         dropbox = Dropbox(prefs.getString("appKey", "") ?: "", prefs.getString("refresh", null))
         themeFlow.value = theme
         lastSync.value = prefs.getLong("lastSync", 0)
@@ -84,6 +85,7 @@ object Store {
         _data.value = if (f.exists()) {
             runCatching { AppData.parse(f.readText()).canonical() }.getOrElse { AppData.initial() }
         } else AppData.initial().canonical()
+        migrateRayons()
         syncState.value = if (connected) SyncState.IDLE else SyncState.OFF
         scope.launch {
             for (r in syncRequests) {
@@ -92,6 +94,30 @@ object Store {
             }
         }
     }
+
+    /**
+     * Nouveau catalogue : les listes de départ jamais modifiées prennent les
+     * nouveaux rayons ; les autres gardent leur ordre et reçoivent les rayons manquants.
+     */
+    private fun migrateRayons() {
+        if (prefs.getInt("catalogVersion", 1) >= CATALOG_VERSION) return
+        val d = _data.value
+        _data.value = d.copy(lists = d.lists.map { l ->
+            if (l.isTodo || l.deleted) return@map l
+            val def = Catalog.defaultRayons(l.type)
+            when {
+                l.updatedAt <= 1 -> l.copy(rayons = def)
+                else -> {
+                    val missing = def.filter { it !in l.rayons }
+                    if (missing.isEmpty()) l else l.copy(rayons = l.rayons + missing, updatedAt = nowMs())
+                }
+            }
+        }).canonical()
+        saveLocal()
+        prefs.edit().putInt("catalogVersion", CATALOG_VERSION).apply()
+    }
+
+    private const val CATALOG_VERSION = 2
 
     private fun saveLocal() {
         val f = File(app.filesDir, "famille.json")

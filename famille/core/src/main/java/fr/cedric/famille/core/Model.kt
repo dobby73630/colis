@@ -12,7 +12,10 @@ fun today(): Long = LocalDate.now().toEpochDay()
 
 /** Texte sans accents ni majuscules, pour les recherches. */
 fun norm(s: String): String =
-    Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD)
+    Normalizer.normalize(
+        s.trim().lowercase().replace("œ", "oe").replace("æ", "ae").replace("’", "'"),
+        Normalizer.Form.NFD,
+    )
         .replace(Regex("\\p{Mn}+"), "")
         .replace(Regex("\\s+"), " ")
 
