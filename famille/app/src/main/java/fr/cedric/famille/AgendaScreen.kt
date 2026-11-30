@@ -1,0 +1,280 @@
+package fr.cedric.famille
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.cedric.famille.core.AppData
+import fr.cedric.famille.core.Event
+import fr.cedric.famille.core.Ops
+import fr.cedric.famille.core.REMINDER_CHOICES
+import fr.cedric.famille.core.Recur
+import fr.cedric.famille.core.Store
+import fr.cedric.famille.core.occurrences
+import fr.cedric.famille.core.recurLabel
+import fr.cedric.famille.core.reminderLabel
+import fr.cedric.famille.core.toLocal
+import fr.cedric.famille.core.toMs
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+private val FR = Locale.FRENCH
+
+@Composable
+fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
+    val d by Store.data.collectAsState()
+    var weekStart by remember { mutableStateOf(LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) }
+    var selected by remember { mutableStateOf<LocalDate?>(null) }
+    var filter by remember { mutableStateOf("all") }
+    var editing by remember { mutableStateOf<Event?>(null) }
+    val today = LocalDate.now()
+
+    val from = (selected ?: weekStart).atStartOfDay()
+    val to = if (selected != null) from.plusDays(1) else from.plusDays(42)
+    val occ = occurrences(d.events, from, to).filter { filter == "all" || it.event.concerns(filter) }
+    val weekOcc = occurrences(d.events, weekStart.atStartOfDay(), weekStart.plusDays(7).atStartOfDay())
+
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        weekStart.plusDays(3).format(DateTimeFormatter.ofPattern("MMMM yyyy", FR)).replaceFirstChar { it.uppercase() },
+                        fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { weekStart = weekStart.minusWeeks(1); selected = null }) { Icon(Icons.Default.KeyboardArrowLeft, "Semaine précédente") }
+                    IconButton(onClick = { weekStart = weekStart.plusWeeks(1); selected = null }) { Icon(Icons.Default.KeyboardArrowRight, "Semaine suivante") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(filter == "all", { filter = "all" }, label = { Text("Tous") })
+                    d.members.forEach { m -> FilterChip(filter == m.id, { filter = m.id }, label = { Text(m.name) }) }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (i in 0 until 7) {
+                        val day = weekStart.plusDays(i.toLong())
+                        val isSel = selected == day
+                        val isToday = day == today
+                        val dots = weekOcc.filter { it.start.toLocalDate() == day }.map { it.event.assignee }.distinct().take(3)
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { selected = if (isSel) null else day }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val fg = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            Text(day.format(DateTimeFormatter.ofPattern("EEE", FR)).take(3).uppercase(), fontSize = 11.sp,
+                                color = if (isSel) fg else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${day.dayOfMonth}", fontSize = 16.sp, fontWeight = if (isToday) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (isToday && !isSel) MaterialTheme.colorScheme.primary else fg)
+                            Row(Modifier.height(8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                dots.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSel) fg else memberColor(it))) }
+                            }
+                        }
+                    }
+                }
+            }
+            if (occ.isEmpty()) item {
+                Text(if (selected != null) "Rien ce jour-là." else "Aucun rendez-vous à venir.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
+            }
+            items(occ, key = { it.event.id + it.startMs }) { o ->
+                val e = o.event
+                Card(
+                    Modifier.fillMaxWidth().clickable { editing = e }, shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(Modifier.padding(14.dp)) {
+                        Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp)).background(memberColor(e.assignee)))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row {
+                                Text(e.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    o.start.format(DateTimeFormatter.ofPattern("EEE d", FR)) + if (e.allDay) "" else " · " + o.start.format(DateTimeFormatter.ofPattern("HH:mm")),
+                                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                if (e.assignee == "both") "Pour les deux" else "Attribué à " + d.memberName(e.assignee),
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = memberColor(e.assignee),
+                            )
+                            val extra = listOfNotNull(
+                                if (e.recur != Recur.NONE) recurLabel(e.recur) else null,
+                                e.reminders.sorted().joinToString(", ") { reminderLabel(it).lowercase() }.takeIf { it.isNotBlank() }?.let { "rappel $it" },
+                            ).joinToString(" · ")
+                            if (extra.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (e.recur != Recur.NONE) Icons.Default.Refresh else Icons.Default.Notifications, null,
+                                    modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(4.dp))
+                                Text(extra, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (e.note.isNotBlank()) Text(e.note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        FloatingActionButton(
+            onClick = {
+                val day = selected ?: today
+                editing = Event(
+                    title = "", start = day.atTime(if (day == today) LocalTime.now().plusHours(1).withMinute(0) else LocalTime.of(9, 0)).toMs(),
+                    assignee = Store.me.ifBlank { "both" }, createdBy = Store.me,
+                )
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) { Icon(Icons.Default.Add, "Nouveau rendez-vous") }
+    }
+
+    editing?.let { e -> EventSheet(e, d, isNew = d.events.none { it.id == e.id }, onDismiss = { editing = null }) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var title by remember { mutableStateOf(e.title) }
+    var start by remember { mutableStateOf(e.start.toLocal()) }
+    var allDay by remember { mutableStateOf(e.allDay) }
+    var who by remember { mutableStateOf(e.assignee) }
+    var recur by remember { mutableStateOf(e.recur) }
+    var reminders by remember { mutableStateOf(e.reminders.toSet()) }
+    var note by remember { mutableStateOf(e.note) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(if (isNew) "Nouveau rendez-vous" else "Rendez-vous", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(title, { title = it }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = {
+                    DatePickerDialog(ctx, { _, y, m, dd -> start = start.withYear(y).withMonth(m + 1).withDayOfMonth(dd) },
+                        start.year, start.monthValue - 1, start.dayOfMonth).show()
+                }, modifier = Modifier.weight(1f)) { Text(start.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", FR))) }
+                if (!allDay) OutlinedButton(onClick = {
+                    TimePickerDialog(ctx, { _, h, mi -> start = start.withHour(h).withMinute(mi) }, start.hour, start.minute, true).show()
+                }) { Text(start.format(DateTimeFormatter.ofPattern("HH:mm"))) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Toute la journée", modifier = Modifier.weight(1f))
+                Switch(allDay, { allDay = it })
+            }
+            Label("Pour")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                d.members.forEach { m -> FilterChip(who == m.id, { who = m.id }, label = { Text(m.name) }) }
+                FilterChip(who == "both", { who = "both" }, label = { Text("Les deux") })
+            }
+            Label("Répéter")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(Recur.NONE, Recur.WEEK, Recur.MONTH, Recur.YEAR).forEach { r ->
+                    FilterChip(recur == r, { recur = r }, label = { Text(recurLabel(r)) })
+                }
+            }
+            Label(if (allDay) "Rappels (base : 9 h le jour même)" else "Rappels")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                REMINDER_CHOICES.forEach { m ->
+                    FilterChip(m in reminders, { reminders = if (m in reminders) reminders - m else reminders + m }, label = { Text(reminderLabel(m)) })
+                }
+            }
+            OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+            if (!isNew && e.modifiedBy.isNotBlank()) Text(
+                "Modifié par " + d.memberName(e.modifiedBy), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!isNew) OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Text("Supprimer", color = MaterialTheme.colorScheme.error)
+                }
+                Button(enabled = title.isNotBlank(), onClick = {
+                    val s = if (allDay) start.toLocalDate().atStartOfDay() else start
+                    Ops.saveEvent(e.copy(title = title.trim(), start = s.toMs(), allDay = allDay, assignee = who,
+                        recur = recur, reminders = reminders.sorted(), note = note.trim()))
+                    onDismiss()
+                }, modifier = Modifier.weight(2f).height(48.dp)) { Text("Enregistrer") }
+            }
+        }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Supprimer « ${e.title} » ?") },
+        text = { if (e.recur != Recur.NONE) Text("Toutes les occurrences seront supprimées.") },
+        confirmButton = { TextButton(onClick = { Ops.deleteEvent(e.id); confirmDelete = false; onDismiss() }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
+    )
+}
+
+@Composable
+private fun Label(t: String) = Text(t, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)

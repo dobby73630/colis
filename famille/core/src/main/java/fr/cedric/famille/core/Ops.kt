@@ -1,0 +1,146 @@
+package fr.cedric.famille.core
+
+/** Actions sur les listes et l'agenda, communes au téléphone et à la montre. */
+object Ops {
+
+    private fun AppData.withItem(id: String, f: (Item) -> Item) =
+        copy(items = items.map { if (it.id == id) f(it).copy(updatedAt = nowMs()) else it })
+
+    /** Rayon le plus probable pour un article dans une liste. */
+    fun guessRayon(d: AppData, list: ShopList, name: String): String {
+        if (list.isTodo) return ""
+        val n = norm(name)
+        d.hist.firstOrNull { it.listId == list.id && norm(it.name) == n && it.rayon.isNotBlank() }
+            ?.let { return it.rayon }
+        d.hist.filter { norm(it.name) == n && it.rayon in list.rayons }.maxByOrNull { it.lastUsed }
+            ?.let { return it.rayon }
+        val r = Catalog.rayonOf(list.type, name)
+        return if (r != null && (list.rayons.isEmpty() || r in list.rayons)) r else "Divers"
+    }
+
+    fun addItem(listId: String, rawName: String, qty: String = "") {
+        val name = rawName.trim().replaceFirstChar { it.uppercase() }
+        if (name.isBlank()) return
+        Store.update { d ->
+            val list = d.list(listId) ?: return@update d
+            // déjà dans la liste (non coché) : on ne le double pas
+            val existing = d.itemsOf(listId).firstOrNull { norm(it.name) == norm(name) }
+            if (existing != null) {
+                return@update d.withItem(existing.id) {
+                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty })
+                }
+            }
+            // ancien article récurrent en sommeil : on le réveille
+            val dormant = d.items.firstOrNull {
+                it.listId == listId && !it.deleted && !it.isActive() && norm(it.name) == norm(name)
+            }
+            if (dormant != null) {
+                return@update d.withItem(dormant.id) {
+                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty })
+                }
+            }
+            val rayon = guessRayon(d, list, name)
+            val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, addedBy = Store.me)
+            d.copy(items = d.items + item, hist = touchHist(d.hist, listId, name, rayon))
+        }
+    }
+
+    private fun touchHist(hist: List<Hist>, listId: String, name: String, rayon: String): List<Hist> {
+        val key = listId + "|" + norm(name)
+        val cur = hist.firstOrNull { it.key == key }
+        val h = Hist(listId, name, rayon, (cur?.count ?: 0) + 1, nowMs())
+        return hist.filter { it.key != key } + h
+    }
+
+    fun toggle(itemId: String) = Store.update { d ->
+        d.withItem(itemId) {
+            if (it.checked) it.copy(checked = false, checkedAt = 0)
+            else it.copy(checked = true, checkedAt = nowMs())
+        }
+    }
+
+    /** Retire les articles cochés ; les récurrents se mettent en sommeil jusqu'à leur retour. */
+    fun clean(listId: String) = Store.update { d ->
+        val day = today()
+        d.copy(items = d.items.map {
+            if (it.listId == listId && it.checked && it.isActive(day)) {
+                if (it.recurWeeks > 0) it.copy(checked = false, checkedAt = 0,
+                    dormantUntil = day + 7L * it.recurWeeks, updatedAt = nowMs())
+                else it.copy(deleted = true, updatedAt = nowMs())
+            } else it
+        })
+    }
+
+    fun saveItem(item: Item) = Store.update { d ->
+        val list = d.list(item.listId)
+        val hist = if (list != null) {
+            val key = item.listId + "|" + norm(item.name)
+            val cur = d.hist.firstOrNull { it.key == key }
+            if (cur != null) d.hist.map { if (it.key == key) it.copy(name = item.name, rayon = item.rayon) else it }
+            else d.hist + Hist(item.listId, item.name, item.rayon, 1, nowMs())
+        } else d.hist
+        d.copy(items = d.items.map { if (it.id == item.id) item.copy(updatedAt = nowMs()) else it }, hist = hist)
+    }
+
+    fun deleteItem(itemId: String) = Store.update { d -> d.withItem(itemId) { it.copy(deleted = true) } }
+
+    fun transfer(itemId: String, toListId: String) = Store.update { d ->
+        val to = d.list(toListId) ?: return@update d
+        val item = d.items.firstOrNull { it.id == itemId } ?: return@update d
+        val rayon = if (item.rayon in to.rayons) item.rayon else guessRayon(d, to, item.name)
+        d.withItem(itemId) { it.copy(listId = toListId, rayon = rayon) }
+            .let { it.copy(hist = touchHist(it.hist, toListId, item.name, rayon)) }
+    }
+
+    /** Suggestions pendant la saisie : historique de la liste d'abord, puis catalogue. */
+    fun suggestions(d: AppData, list: ShopList, typed: String, max: Int = 8): List<String> {
+        val q = norm(typed)
+        val inList = d.itemsOf(list.id).filter { !it.checked }.map { norm(it.name) }.toSet()
+        val out = LinkedHashMap<String, String>()
+        val histL = d.hist.filter { it.listId == list.id }.sortedByDescending { it.count * 1_000_000_000_000L + it.lastUsed }
+        fun accept(name: String) {
+            val n = norm(name)
+            if (n !in inList && n !in out) out[n] = name
+        }
+        if (q.isEmpty()) {
+            // articles fréquents de cette liste qui n'y sont pas en ce moment
+            histL.filter { it.count >= 2 }.forEach { accept(it.name) }
+            return out.values.take(max)
+        }
+        histL.filter { norm(it.name).startsWith(q) }.forEach { accept(it.name) }
+        Catalog.products(list.type).filter { norm(it).startsWith(q) }.forEach { accept(it) }
+        histL.filter { norm(it.name).contains(q) }.forEach { accept(it.name) }
+        Catalog.products(list.type).filter { norm(it).split(" ").any { w -> w.startsWith(q) } }.forEach { accept(it) }
+        return out.values.take(max)
+    }
+
+    // ------------------------------------------------------------ listes
+
+    fun saveList(list: ShopList) = Store.update { d ->
+        if (d.lists.any { it.id == list.id }) d.copy(lists = d.lists.map { if (it.id == list.id) list.copy(updatedAt = nowMs()) else it })
+        else d.copy(lists = d.lists + list.copy(position = (d.lists.maxOfOrNull { it.position } ?: 0) + 1, updatedAt = nowMs()))
+    }
+
+    fun deleteList(listId: String) = Store.update { d ->
+        d.copy(
+            lists = d.lists.map { if (it.id == listId) it.copy(deleted = true, updatedAt = nowMs()) else it },
+            items = d.items.map { if (it.listId == listId && !it.deleted) it.copy(deleted = true, updatedAt = nowMs()) else it },
+        )
+    }
+
+    // ------------------------------------------------------------ agenda
+
+    fun saveEvent(e: Event) = Store.update { d ->
+        val ev = e.copy(modifiedBy = Store.me, createdBy = e.createdBy.ifBlank { Store.me }, updatedAt = nowMs())
+        if (d.events.any { it.id == e.id }) d.copy(events = d.events.map { if (it.id == e.id) ev else it })
+        else d.copy(events = d.events + ev)
+    }
+
+    fun deleteEvent(id: String) = Store.update { d ->
+        d.copy(events = d.events.map { if (it.id == id) it.copy(deleted = true, modifiedBy = Store.me, updatedAt = nowMs()) else it })
+    }
+
+    fun renameMember(id: String, name: String) = Store.update { d ->
+        d.copy(members = d.members.map { if (it.id == id) it.copy(name = name.trim(), updatedAt = nowMs()) else it })
+    }
+}

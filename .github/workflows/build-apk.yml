@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'famille/**'
+      - '.github/workflows/famille-apk.yml'
 
 permissions:
   contents: read

@@ -1,0 +1,100 @@
+package fr.cedric.famille
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import fr.cedric.famille.core.Store
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private var startTab = "lists"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.init(this)
+        if (intent?.getStringExtra("tab") == "agenda") startTab = "agenda"
+        // synchro en direct tant que l'appli est à l'écran
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val job = Store.startLive()
+                try { kotlinx.coroutines.awaitCancellation() } finally { job.cancel() }
+            }
+        }
+        setContent { FamilleTheme { Root(startTab) } }
+    }
+}
+
+sealed interface Nav {
+    data object Home : Nav
+    data class ListN(val id: String) : Nav
+    data object Settings : Nav
+}
+
+@Composable
+fun Root(startTab: String) {
+    var nav by remember { mutableStateOf<Nav>(Nav.Home) }
+    var tab by rememberSaveable { mutableStateOf(startTab) }
+    var needSetup by remember { mutableStateOf(Store.me.isBlank()) }
+
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    if (needSetup) {
+        SetupScreen(onDone = { needSetup = false })
+        return
+    }
+
+    BackHandler(enabled = nav != Nav.Home) { nav = Nav.Home }
+
+    when (val n = nav) {
+        is Nav.ListN -> ListScreen(n.id, onBack = { nav = Nav.Home })
+        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home })
+        Nav.Home -> Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = tab == "lists", onClick = { tab = "lists" },
+                        icon = { Icon(Icons.Default.List, null) }, label = { Text("Listes") },
+                    )
+                    NavigationBarItem(
+                        selected = tab == "agenda", onClick = { tab = "agenda" },
+                        icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("Agenda") },
+                    )
+                }
+            },
+        ) { pad ->
+            val m = Modifier.padding(pad)
+            if (tab == "lists") HomeScreen(m, onOpen = { nav = Nav.ListN(it) }, onSettings = { nav = Nav.Settings })
+            else AgendaScreen(m, onSettings = { nav = Nav.Settings })
+        }
+    }
+}

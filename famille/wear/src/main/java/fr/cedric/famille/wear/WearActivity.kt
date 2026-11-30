@@ -1,0 +1,214 @@
+package fr.cedric.famille.wear
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.ListHeader
+import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.PositionIndicator
+import androidx.wear.compose.material.Scaffold
+import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.TimeText
+import androidx.wear.compose.material.Colors
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.Wearable
+import fr.cedric.famille.core.Ops
+import fr.cedric.famille.core.Store
+import fr.cedric.famille.core.SyncState
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private val Accent = Color(0xFF7FD3A6)
+private val ChipBg = Color(0xFF1E2420)
+
+class WearActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        lifecycleScope.launch { fetchAuth(this@WearActivity) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val job = Store.startLive()
+                try { awaitCancellation() } finally { job.cancel() }
+            }
+        }
+        setContent {
+            MaterialTheme(colors = Colors(primary = Accent, onPrimary = Color.Black)) { WearApp() }
+        }
+    }
+}
+
+/** Récupère la connexion Dropbox déjà envoyée par le téléphone. */
+suspend fun fetchAuth(ctx: Context): Boolean = runCatching {
+    val items = Wearable.getDataClient(ctx).getDataItems(Uri.parse("wear://*/famille/auth")).await()
+    var ok = false
+    for (it in items) {
+        val m = DataMapItem.fromDataItem(it).dataMap
+        applyAuth(m.getString("appKey") ?: "", m.getString("refresh") ?: "", m.getString("me") ?: "")
+        ok = true
+    }
+    items.release()
+    ok
+}.getOrDefault(false)
+
+fun applyAuth(appKey: String, refresh: String, me: String) {
+    if (appKey.isBlank() || refresh.isBlank()) return
+    if (Store.dropbox.appKey != appKey || Store.dropbox.refreshToken != refresh) Store.importConnection(appKey, refresh)
+    if (me.isNotBlank()) Store.me = me
+}
+
+private fun vibrate(ctx: Context) {
+    runCatching {
+        ctx.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+    }
+}
+
+@Composable
+fun WearApp() {
+    val nav = rememberSwipeDismissableNavController()
+    SwipeDismissableNavHost(navController = nav, startDestination = "lists") {
+        composable("lists") { ListsScreen(onOpen = { nav.navigate("list/$it") }) }
+        composable("list/{id}") { e -> ItemsScreen(e.arguments?.getString("id") ?: "") }
+    }
+}
+
+@Composable
+private fun ListsScreen(onOpen: (String) -> Unit) {
+    val d by Store.data.collectAsState()
+    val st by Store.syncState.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    val state = rememberScalingLazyListState()
+    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
+        ScalingLazyColumn(Modifier.fillMaxSize(), state = state) {
+            item { ListHeader { Text("Listes", color = Accent, fontWeight = FontWeight.Bold) } }
+            if (st == SyncState.OFF) {
+                item {
+                    Text(
+                        "Sur le téléphone : Réglages › Envoyer la connexion à la montre",
+                        textAlign = TextAlign.Center, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+                item {
+                    Chip(
+                        onClick = { checking = true; scope.launch { fetchAuth(ctx); checking = false } },
+                        label = { Text(if (checking) "Recherche…" else "Réessayer") },
+                        colors = ChipDefaults.primaryChipColors(),
+                    )
+                }
+            }
+            items(d.visibleLists, key = { it.id }) { l ->
+                val left = d.itemsOf(l.id).count { !it.checked }
+                Chip(
+                    onClick = { onOpen(l.id) },
+                    label = { Text(l.name, fontWeight = FontWeight.SemiBold) },
+                    secondaryLabel = { Text(if (left == 0) "Rien à acheter" else "$left restant" + if (left > 1) "s" else "") },
+                    colors = ChipDefaults.chipColors(backgroundColor = ChipBg),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                Text(
+                    when (st) {
+                        SyncState.SYNCING -> "Synchronisation…"
+                        SyncState.ERROR -> "Hors connexion"
+                        SyncState.IDLE -> "Synchronisé"
+                        SyncState.OFF -> ""
+                    },
+                    fontSize = 11.sp, color = Color(0xFFB9C0BA),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemsScreen(listId: String) {
+    val d by Store.data.collectAsState()
+    val ctx = LocalContext.current
+    val list = d.list(listId) ?: return
+    val items = d.itemsOf(listId)
+    val order = list.rayons
+    val open = items.filter { !it.checked }
+        .sortedWith(compareBy({ order.indexOf(it.rayon).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.createdAt }))
+    val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
+    val state = rememberScalingLazyListState()
+    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
+        ScalingLazyColumn(Modifier.fillMaxSize(), state = state) {
+            item {
+                ListHeader {
+                    Text("${list.name} · ${open.size} restant" + if (open.size > 1) "s" else "", color = Accent, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (open.isEmpty() && done.isEmpty()) item { Text("Liste vide", color = Color(0xFFB9C0BA)) }
+            items(open, key = { it.id }) { it ->
+                val note = it.note
+                val sec: (@Composable RowScope.() -> Unit)? =
+                    if (note.isNotBlank()) { { Text(note, maxLines = 1) } } else null
+                Chip(
+                    onClick = { vibrate(ctx); Ops.toggle(it.id) },
+                    label = { Text(it.name + (if (it.qty.isNotBlank()) " · " + (if (it.qty.all { c -> c.isDigit() }) "x${it.qty}" else it.qty) else ""), maxLines = 2) },
+                    secondaryLabel = sec,
+                    icon = { Box(Modifier.size(22.dp).clip(CircleShape).background(Accent).padding(2.dp).clip(CircleShape).background(ChipBg)) },
+                    colors = ChipDefaults.chipColors(backgroundColor = ChipBg),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            items(done, key = { "d" + it.id }) { it ->
+                Chip(
+                    onClick = { vibrate(ctx); Ops.toggle(it.id) },
+                    label = { Text(it.name, textDecoration = TextDecoration.LineThrough, color = Color(0xFF8A918B)) },
+                    icon = {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                            Text("✓", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    colors = ChipDefaults.chipColors(backgroundColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}

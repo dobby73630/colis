@@ -1,0 +1,288 @@
+package fr.cedric.famille
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.cedric.famille.core.Item
+import fr.cedric.famille.core.Ops
+import fr.cedric.famille.core.ShopList
+import fr.cedric.famille.core.Store
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ListScreen(listId: String, onBack: () -> Unit) {
+    val d by Store.data.collectAsState()
+    val dist by Distances.results.collectAsState()
+    val list = d.list(listId) ?: run { onBack(); return }
+    val color = listColor(list)
+    var input by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var editList by remember { mutableStateOf(false) }
+    var editRayons by remember { mutableStateOf(false) }
+    var sheetItem by remember { mutableStateOf<Item?>(null) }
+
+    val items = d.itemsOf(listId)
+    val open = items.filter { !it.checked }
+    val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
+    val order = list.rayons + open.map { it.rayon }.filter { it !in list.rayons }.distinct()
+    val groups = order.mapNotNull { r -> open.filter { it.rayon == r }.sortedBy { it.createdAt }.takeIf { it.isNotEmpty() }?.let { r to it } }
+    val suggestions = Ops.suggestions(d, list, input)
+
+    fun add(text: String) {
+        Ops.addItem(listId, text)
+        input = ""
+    }
+
+    Scaffold(
+        topBar = {
+            Column(Modifier.background(color).statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Retour", tint = Color.White) }
+                    Text(list.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+                    if (done.isNotEmpty()) TextButton(onClick = { Ops.clean(listId) }) {
+                        Icon(Icons.Default.Delete, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Nettoyer", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu", tint = Color.White) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Modifier la liste") }, onClick = { menu = false; editList = true })
+                            if (!list.isTodo) DropdownMenuItem(text = { Text("Ordre des rayons") }, onClick = { menu = false; editRayons = true })
+                        }
+                    }
+                }
+                val ds = dist[listId]
+                if (ds != null && ds.isNotEmpty()) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.LocationOn, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            ds.joinToString("  ·  ") { if (it == ds.first()) it.label else String.format(java.util.Locale.FRENCH, "%s %.0f km", it.brand, it.km) },
+                            color = Color.White, fontSize = 13.sp, maxLines = 2,
+                        )
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+        ) {
+            item {
+                OutlinedTextField(
+                    value = input, onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(if (list.isTodo) "Ajouter une tâche" else "Ajouter un article") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add(input) }),
+                    trailingIcon = { IconButton(onClick = { add(input) }, enabled = input.isNotBlank()) { Icon(Icons.Default.Add, "Ajouter") } },
+                )
+                if (suggestions.isNotEmpty()) {
+                    if (input.isBlank()) Text("Souvent achetés", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        suggestions.forEach { s ->
+                            SuggestionChip(onClick = { add(s) }, label = { Text(s) })
+                        }
+                    }
+                }
+            }
+            if (open.isEmpty() && done.isEmpty()) item {
+                Text(
+                    "Liste vide.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            }
+            groups.forEach { (rayon, its) ->
+                if (!list.isTodo && rayon.isNotBlank()) item(key = "h_$rayon") { SectionTitle(rayon) }
+                else item(key = "h_$rayon") { Spacer(Modifier.height(12.dp)) }
+                item(key = "g_$rayon") {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp)),
+                    ) {
+                        its.forEachIndexed { i, it ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ItemRow(it, color, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it })
+                        }
+                    }
+                }
+            }
+            if (done.isNotEmpty()) {
+                item(key = "h_done") { SectionTitle("Cochés (${done.size})") }
+                item(key = "g_done") {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        done.forEach { ItemRow(it, color, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it }) }
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Appui sur un article : cocher · appui long : modifier, transférer, supprimer",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 16.dp).navigationBarsPadding(),
+                )
+            }
+        }
+    }
+
+    if (editList) ListEditDialog(list, isNew = false, onDismiss = { editList = false }, onDeleted = onBack)
+    if (editRayons) RayonsDialog(list, onDismiss = { editRayons = false })
+    sheetItem?.let { si ->
+        val fresh = d.items.firstOrNull { it.id == si.id } ?: si
+        ItemSheet(fresh, d, onDismiss = { sheetItem = null })
+    }
+}
+
+@Composable
+private fun SectionTitle(t: String) {
+    Text(
+        t.uppercase(), fontSize = 12.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ItemRow(it: Item, color: Color, onClick: () -> Unit, onLong: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (it.checked) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(16.dp))
+            }
+        } else {
+            Box(Modifier.size(24.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                it.name, fontSize = 15.sp, fontWeight = if (it.checked) FontWeight.Normal else FontWeight.Medium,
+                color = if (it.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                textDecoration = if (it.checked) TextDecoration.LineThrough else null,
+            )
+            val sub = listOfNotNull(
+                it.qty.takeIf { q -> q.isNotBlank() }?.let { q -> if (q.all { c -> c.isDigit() }) "x$q" else q },
+                it.note.takeIf { n -> n.isNotBlank() },
+                if (it.recurWeeks > 0) (if (it.recurWeeks == 1) "chaque semaine" else "toutes les ${it.recurWeeks} sem.") else null,
+            ).joinToString(" · ")
+            if (sub.isNotBlank() && !it.checked) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (it.photo.isNotBlank()) PhotoThumb(it.photo, 36)
+        if (it.recurWeeks > 0) Icon(Icons.Default.Refresh, "Récurrent", tint = color, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+    }
+}
+
+/** Ordre des rayons de la liste, pour suivre le parcours dans le magasin. */
+@Composable
+private fun RayonsDialog(list: ShopList, onDismiss: () -> Unit) {
+    val rayons = remember { mutableStateListOf<String>().apply { addAll(list.rayons) } }
+    var newRayon by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ordre des rayons") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(rayons.size) { i ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(rayons[i], modifier = Modifier.weight(1f))
+                        IconButton(onClick = { if (i > 0) { val r = rayons.removeAt(i); rayons.add(i - 1, r) } }, enabled = i > 0) {
+                            Icon(Icons.Default.KeyboardArrowUp, "Monter")
+                        }
+                        IconButton(onClick = { if (i < rayons.size - 1) { val r = rayons.removeAt(i); rayons.add(i + 1, r) } }, enabled = i < rayons.size - 1) {
+                            Icon(Icons.Default.KeyboardArrowDown, "Descendre")
+                        }
+                        IconButton(onClick = { rayons.removeAt(i) }) { Icon(Icons.Default.Close, "Retirer") }
+                    }
+                }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(newRayon, { newRayon = it }, placeholder = { Text("Nouveau rayon") }, singleLine = true, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { if (newRayon.isNotBlank()) { rayons.add(newRayon.trim()); newRayon = "" } }) {
+                            Icon(Icons.Default.Add, "Ajouter")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { Ops.saveList(list.copy(rayons = rayons.toList())); onDismiss() }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}

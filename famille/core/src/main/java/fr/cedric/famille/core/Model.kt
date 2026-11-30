@@ -1,0 +1,304 @@
+package fr.cedric.famille.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.Normalizer
+import java.time.LocalDate
+import java.util.UUID
+
+fun newId(): String = UUID.randomUUID().toString().substring(0, 12)
+fun nowMs(): Long = System.currentTimeMillis()
+fun today(): Long = LocalDate.now().toEpochDay()
+
+/** Texte sans accents ni majuscules, pour les recherches. */
+fun norm(s: String): String =
+    Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .replace(Regex("\\s+"), " ")
+
+// ------------------------------------------------------------ Membres
+
+data class Member(
+    val id: String,          // "u1" ou "u2"
+    val name: String,
+    val updatedAt: Long = 0,
+) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("u", updatedAt)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Member(o.getString("id"), o.optString("name"), o.optLong("u"))
+    }
+}
+
+// ------------------------------------------------------------ Listes
+
+object ListType {
+    const val BIO = "bio"
+    const val PICARD = "picard"
+    const val SUPER = "super"
+    const val AUTRE = "autre"     // autre magasin
+    const val TODO = "todo"       // choses à faire, sans magasin
+}
+
+data class ShopList(
+    val id: String = newId(),
+    val name: String,
+    val type: String = ListType.AUTRE,
+    val stores: List<String> = emptyList(),   // enseignes pour la distance
+    val rayons: List<String> = emptyList(),   // ordre des rayons dans le magasin
+    val color: Int = 0,                       // index de couleur
+    val position: Int = 0,
+    val updatedAt: Long = nowMs(),
+    val deleted: Boolean = false,
+) {
+    val isTodo get() = type == ListType.TODO
+
+    fun toJson() = JSONObject()
+        .put("id", id).put("name", name).put("type", type)
+        .put("stores", JSONArray(stores)).put("rayons", JSONArray(rayons))
+        .put("color", color).put("pos", position)
+        .put("u", updatedAt).put("del", deleted)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ShopList(
+            id = o.getString("id"),
+            name = o.optString("name"),
+            type = o.optString("type", ListType.AUTRE),
+            stores = o.optJSONArray("stores").strings(),
+            rayons = o.optJSONArray("rayons").strings(),
+            color = o.optInt("color"),
+            position = o.optInt("pos"),
+            updatedAt = o.optLong("u"),
+            deleted = o.optBoolean("del"),
+        )
+    }
+}
+
+// ------------------------------------------------------------ Articles
+
+data class Item(
+    val id: String = newId(),
+    val listId: String,
+    val name: String,
+    val rayon: String = "",
+    val qty: String = "",
+    val note: String = "",
+    val photo: String = "",          // nom du fichier dans Dropbox /photos
+    val checked: Boolean = false,
+    val checkedAt: Long = 0,
+    val recurWeeks: Int = 0,         // 0 = pas récurrent
+    val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent
+    val addedBy: String = "",
+    val createdAt: Long = nowMs(),
+    val updatedAt: Long = nowMs(),
+    val deleted: Boolean = false,
+) {
+    /** Visible dans la liste (pas supprimé, pas en attente de sa prochaine récurrence). */
+    fun isActive(day: Long = today()) = !deleted && dormantUntil <= day
+
+    fun toJson() = JSONObject()
+        .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
+        .put("qty", qty).put("note", note).put("photo", photo)
+        .put("chk", checked).put("chkAt", checkedAt)
+        .put("rec", recurWeeks).put("dorm", dormantUntil)
+        .put("by", addedBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Item(
+            id = o.getString("id"),
+            listId = o.optString("list"),
+            name = o.optString("name"),
+            rayon = o.optString("rayon"),
+            qty = o.optString("qty"),
+            note = o.optString("note"),
+            photo = o.optString("photo"),
+            checked = o.optBoolean("chk"),
+            checkedAt = o.optLong("chkAt"),
+            recurWeeks = o.optInt("rec"),
+            dormantUntil = o.optLong("dorm"),
+            addedBy = o.optString("by"),
+            createdAt = o.optLong("c"),
+            updatedAt = o.optLong("u"),
+            deleted = o.optBoolean("del"),
+        )
+    }
+}
+
+/** Historique des articles achetés par liste : sert à la saisie prédictive. */
+data class Hist(
+    val listId: String,
+    val name: String,
+    val rayon: String,
+    val count: Int,
+    val lastUsed: Long,
+) {
+    val key get() = listId + "|" + norm(name)
+
+    fun toJson() = JSONObject().put("list", listId).put("name", name)
+        .put("rayon", rayon).put("n", count).put("t", lastUsed)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Hist(
+            o.optString("list"), o.optString("name"), o.optString("rayon"),
+            o.optInt("n"), o.optLong("t"),
+        )
+    }
+}
+
+// ------------------------------------------------------------ Agenda
+
+object Recur {
+    const val NONE = "none"
+    const val WEEK = "week"
+    const val MONTH = "month"
+    const val YEAR = "year"
+}
+
+data class Event(
+    val id: String = newId(),
+    val title: String,
+    val start: Long,                  // epoch ms (heure locale)
+    val allDay: Boolean = false,
+    val durationMin: Int = 60,
+    val assignee: String = "both",    // "u1", "u2" ou "both"
+    val recur: String = Recur.NONE,
+    val reminders: List<Int> = listOf(60), // minutes avant
+    val note: String = "",
+    val createdBy: String = "",
+    val modifiedBy: String = "",
+    val updatedAt: Long = nowMs(),
+    val deleted: Boolean = false,
+) {
+    fun concerns(me: String) = assignee == "both" || assignee == me
+
+    fun toJson() = JSONObject()
+        .put("id", id).put("title", title).put("start", start).put("allDay", allDay)
+        .put("dur", durationMin).put("who", assignee).put("recur", recur)
+        .put("rem", JSONArray(reminders)).put("note", note)
+        .put("cby", createdBy).put("mby", modifiedBy)
+        .put("u", updatedAt).put("del", deleted)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Event(
+            id = o.getString("id"),
+            title = o.optString("title"),
+            start = o.optLong("start"),
+            allDay = o.optBoolean("allDay"),
+            durationMin = o.optInt("dur", 60),
+            assignee = o.optString("who", "both"),
+            recur = o.optString("recur", Recur.NONE),
+            reminders = o.optJSONArray("rem").ints(),
+            note = o.optString("note"),
+            createdBy = o.optString("cby"),
+            modifiedBy = o.optString("mby"),
+            updatedAt = o.optLong("u"),
+            deleted = o.optBoolean("del"),
+        )
+    }
+}
+
+// ------------------------------------------------------------ Données complètes
+
+data class AppData(
+    val members: List<Member> = listOf(Member("u1", "Cédric"), Member("u2", "Partenaire")),
+    val lists: List<ShopList> = emptyList(),
+    val items: List<Item> = emptyList(),
+    val hist: List<Hist> = emptyList(),
+    val events: List<Event> = emptyList(),
+) {
+    fun memberName(id: String) = when (id) {
+        "both" -> "Les deux"
+        else -> members.firstOrNull { it.id == id }?.name ?: id
+    }
+
+    val visibleLists get() = lists.filter { !it.deleted }.sortedBy { it.position }
+    fun list(id: String) = lists.firstOrNull { it.id == id && !it.deleted }
+    fun itemsOf(listId: String) = items.filter { it.listId == listId && it.isActive() }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("v", 1)
+        .put("members", JSONArray(members.map { it.toJson() }))
+        .put("lists", JSONArray(lists.map { it.toJson() }))
+        .put("items", JSONArray(items.map { it.toJson() }))
+        .put("hist", JSONArray(hist.map { it.toJson() }))
+        .put("events", JSONArray(events.map { it.toJson() }))
+
+    companion object {
+        fun fromJson(o: JSONObject) = AppData(
+            members = o.optJSONArray("members").objs().map(Member::fromJson)
+                .ifEmpty { AppData().members },
+            lists = o.optJSONArray("lists").objs().map(ShopList::fromJson),
+            items = o.optJSONArray("items").objs().map(Item::fromJson),
+            hist = o.optJSONArray("hist").objs().map(Hist::fromJson),
+            events = o.optJSONArray("events").objs().map(Event::fromJson),
+        )
+
+        fun parse(text: String): AppData = fromJson(JSONObject(text))
+
+        /** Listes de départ (premier lancement). */
+        fun initial(): AppData {
+            val t = 1L // très ancien : une version distante l'emporte toujours
+            return AppData(
+                members = listOf(Member("u1", "Cédric", t), Member("u2", "Partenaire", t)),
+                lists = listOf(
+                    ShopList("bio", "Bio", ListType.BIO, listOf("Satoriz", "Biocoop", "Biofrais"),
+                        Catalog.defaultRayons(ListType.BIO), 0, 0, t),
+                    ShopList("picard", "Picard", ListType.PICARD, listOf("Picard"),
+                        Catalog.defaultRayons(ListType.PICARD), 1, 1, t),
+                    ShopList("super", "Supermarché", ListType.SUPER, listOf("Leclerc", "Carrefour"),
+                        Catalog.defaultRayons(ListType.SUPER), 2, 2, t),
+                    ShopList("todo", "Choses à faire", ListType.TODO, emptyList(), emptyList(), 3, 3, t),
+                ),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------ Fusion
+
+private const val TOMBSTONE_DAYS = 60L
+
+/**
+ * Fusionne deux versions (locale et Dropbox) : pour chaque élément, la
+ * modification la plus récente l'emporte. Les suppressions sont gardées
+ * 60 jours pour que l'autre appareil les reçoive.
+ */
+fun merge(a: AppData, b: AppData): AppData {
+    val limit = nowMs() - TOMBSTONE_DAYS * 86_400_000L
+    fun <T> m(x: List<T>, y: List<T>, id: (T) -> String, u: (T) -> Long, del: (T) -> Boolean): List<T> {
+        val map = LinkedHashMap<String, T>()
+        for (e in x + y) {
+            val k = id(e)
+            val cur = map[k]
+            if (cur == null || u(e) > u(cur)) map[k] = e
+        }
+        return map.values.filter { !(del(it) && u(it) < limit) }
+    }
+    val hist = LinkedHashMap<String, Hist>()
+    for (h in a.hist + b.hist) {
+        val cur = hist[h.key]
+        hist[h.key] = when {
+            cur == null -> h
+            h.lastUsed >= cur.lastUsed -> h.copy(count = maxOf(h.count, cur.count))
+            else -> cur.copy(count = maxOf(h.count, cur.count))
+        }
+    }
+    return AppData(
+        members = m(a.members, b.members, { it.id }, { it.updatedAt }, { false }),
+        lists = m(a.lists, b.lists, { it.id }, { it.updatedAt }, { it.deleted }),
+        items = m(a.items, b.items, { it.id }, { it.updatedAt }, { it.deleted }),
+        hist = hist.values.toList(),
+        events = m(a.events, b.events, { it.id }, { it.updatedAt }, { it.deleted }),
+    ).canonical()
+}
+
+// ------------------------------------------------------------ JSON utils
+
+fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+fun JSONArray?.ints(): List<Int> =
+    if (this == null) emptyList() else (0 until length()).map { optInt(it) }
+
+fun JSONArray?.objs(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
