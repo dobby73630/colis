@@ -108,8 +108,20 @@ private fun vibrate(ctx: Context) {
 fun WearApp() {
     val nav = rememberSwipeDismissableNavController()
     SwipeDismissableNavHost(navController = nav, startDestination = "lists") {
-        composable("lists") { ListsScreen(onOpen = { nav.navigate("list/$it") }) }
-        composable("list/{id}") { e -> ItemsScreen(e.arguments?.getString("id") ?: "") }
+        composable("lists") {
+            ListsScreen(onOpen = { id ->
+                val l = Store.data.value.list(id)
+                if (l != null && l.hasSubStores) nav.navigate("stores/$id") else nav.navigate("list/$id/-")
+            })
+        }
+        composable("stores/{id}") { e ->
+            val id = e.arguments?.getString("id") ?: ""
+            StoresScreen(id, onOpen = { st -> nav.navigate("list/$id/" + android.net.Uri.encode(st ?: "-")) })
+        }
+        composable("list/{id}/{store}") { e ->
+            val st = e.arguments?.getString("store")?.let { android.net.Uri.decode(it) }?.takeIf { it != "-" }
+            ItemsScreen(e.arguments?.getString("id") ?: "", st)
+        }
     }
 }
 
@@ -164,12 +176,35 @@ private fun ListsScreen(onOpen: (String) -> Unit) {
     }
 }
 
+/** Liste à plusieurs magasins : « Tous » ou une sous-liste (Satoriz, Biocoop…). */
 @Composable
-private fun ItemsScreen(listId: String) {
+private fun StoresScreen(listId: String, onOpen: (String?) -> Unit) {
+    val d by Store.data.collectAsState()
+    val list = d.list(listId) ?: return
+    val state = rememberScalingLazyListState()
+    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
+        ScalingLazyColumn(Modifier.fillMaxSize(), state = state) {
+            item { ListHeader { Text(list.name, color = Accent, fontWeight = FontWeight.Bold) } }
+            items((listOf<String?>(null) + list.stores)) { st ->
+                val left = d.itemsOf(listId).count { !it.checked && it.inStore(st) }
+                Chip(
+                    onClick = { onOpen(st) },
+                    label = { Text(st ?: "Tous les magasins", fontWeight = FontWeight.SemiBold) },
+                    secondaryLabel = { Text(if (left == 0) "Rien à acheter" else "$left restant" + if (left > 1) "s" else "") },
+                    colors = ChipDefaults.chipColors(backgroundColor = ChipBg),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemsScreen(listId: String, store: String?) {
     val d by Store.data.collectAsState()
     val ctx = LocalContext.current
     val list = d.list(listId) ?: return
-    val items = d.itemsOf(listId)
+    val items = d.itemsOf(listId).filter { it.inStore(store) }
     val order = list.rayons
     val open = items.filter { !it.checked }
         .sortedWith(compareBy({ order.indexOf(it.rayon).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.createdAt }))
@@ -179,7 +214,7 @@ private fun ItemsScreen(listId: String) {
         ScalingLazyColumn(Modifier.fillMaxSize(), state = state) {
             item {
                 ListHeader {
-                    Text("${list.name} · ${open.size} restant" + if (open.size > 1) "s" else "", color = Accent, fontWeight = FontWeight.Bold)
+                    Text("${store ?: list.name} · ${open.size} restant" + if (open.size > 1) "s" else "", color = Accent, fontWeight = FontWeight.Bold)
                 }
             }
             if (open.isEmpty() && done.isEmpty()) item { Text("Liste vide", color = Color(0xFFB9C0BA)) }
