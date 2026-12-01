@@ -161,7 +161,9 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                 val err = distErr[listId]
                 if (list.stores.isNotEmpty()) Row(
                     Modifier.padding(start = 12.dp, end = 8.dp).clickable {
-                        scope.launch { Distances.refresh(ctx, Store.data.value.visibleLists, force = true) }
+                        val target = ds.firstOrNull()
+                        if (target != null) openWaze(ctx, target)
+                        else scope.launch { Distances.refresh(ctx, Store.data.value.visibleLists, force = true) }
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -169,7 +171,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                     Spacer(Modifier.width(4.dp))
                     Text(
                         when {
-                            ds.isNotEmpty() -> ds.joinToString("  ·  ") { if (it == ds.first()) it.label else String.format(java.util.Locale.FRENCH, "%s %.0f km", it.brand, it.km) }
+                            ds.isNotEmpty() -> "▶ " + ds.joinToString("  ·  ") { if (it == ds.first()) it.label else String.format(java.util.Locale.FRENCH, "%s %.0f km", it.brand, it.km) }
                             !Distances.hasPermission(ctx) -> "Distance : autorise la localisation (écran d'accueil)"
                             err != null -> "Distance indisponible ($err) · toucher pour réessayer"
                             else -> "Calcul de la distance…"
@@ -328,6 +330,17 @@ private fun PriceBar(name: String, known: Double?, onSave: (Double?) -> Unit, on
             TextButton(onClick = { onSave(parsePrice(txt)) }) { Text("OK") }
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Fermer") }
         }
+    }
+}
+
+/** Ouvre Waze (ou le navigateur s'il n'est pas installé) pour aller au magasin. */
+fun openWaze(ctx: android.content.Context, s: StoreDist) {
+    val url = String.format(java.util.Locale.US, "https://waze.com/ul?ll=%.6f,%.6f&navigate=yes", s.lat, s.lon)
+    val waze = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage("com.waze")
+    try {
+        ctx.startActivity(waze)
+    } catch (e: android.content.ActivityNotFoundException) {
+        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
     }
 }
 

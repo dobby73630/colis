@@ -30,6 +30,7 @@ import kotlin.coroutines.resume
 data class StoreDist(
     val brand: String, val name: String, val address: String,
     val km: Double, val minutes: Int, val byRoad: Boolean, val pinned: Boolean,
+    val lat: Double = 0.0, val lon: Double = 0.0,
 ) {
     val label: String
         get() = String.format(Locale.FRENCH, "%s · %.1f km", brand, km) + (if (byRoad) " · $minutes min" else "")
@@ -223,8 +224,8 @@ object Distances {
 
     private fun toDist(loc: Location, brand: String, name: String, address: String, lat: Double, lon: Double, pinned: Boolean): StoreDist {
         val road = route(loc, lat, lon)
-        return if (road != null) StoreDist(brand, name, address, road.first, road.second, true, pinned)
-        else StoreDist(brand, name, address, crow(loc, lat, lon), 0, false, pinned)
+        return if (road != null) StoreDist(brand, name, address, road.first, road.second, true, pinned, lat, lon)
+        else StoreDist(brand, name, address, crow(loc, lat, lon), 0, false, pinned, lat, lon)
     }
 
     /** Met à jour les distances de toutes les listes qui ont des enseignes. */
