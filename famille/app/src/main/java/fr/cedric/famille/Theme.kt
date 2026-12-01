@@ -100,3 +100,22 @@ fun memberColor(id: String): Color = when (id) {
     "u2" -> if (isDark()) Color(0xFFF0A45A) else Color(0xFFB85C00)
     else -> if (isDark()) Color(0xFF5CC28D) else Green
 }
+
+/** Couleurs au choix pour les rendez-vous : (clair, sombre, nom). */
+val EVENT_COLORS = listOf(
+    Triple(Color(0xFF1F5FA8), Color(0xFF7FB0E8), "Bleu"),
+    Triple(Color(0xFFB85C00), Color(0xFFF0A45A), "Orange"),
+    Triple(Color(0xFF1E7A4C), Color(0xFF5CC28D), "Vert"),
+    Triple(Color(0xFF6B4FA0), Color(0xFFB9A2E6), "Violet"),
+    Triple(Color(0xFFB3261E), Color(0xFFF2908A), "Rouge"),
+    Triple(Color(0xFFB0306A), Color(0xFFF08DB8), "Rose"),
+    Triple(Color(0xFF00796B), Color(0xFF5FCFC0), "Turquoise"),
+    Triple(Color(0xFF8A6D00), Color(0xFFE6C760), "Jaune"),
+    Triple(Color(0xFF5C635D), Color(0xFFA3ABA4), "Gris"),
+)
+
+/** Couleur d'un rendez-vous : celle choisie, sinon celle de la personne. */
+@Composable
+fun eventColor(e: fr.cedric.famille.core.Event): Color =
+    if (e.color in EVENT_COLORS.indices) EVENT_COLORS[e.color].let { if (isDark()) it.second else it.first }
+    else memberColor(e.assignee)

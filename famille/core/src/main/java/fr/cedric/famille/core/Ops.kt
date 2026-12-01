@@ -18,7 +18,10 @@ object Ops {
         return if (r != null && (list.rayons.isEmpty() || r in list.rayons)) r else "Divers"
     }
 
-    fun addItem(listId: String, rawName: String, qty: String = "") {
+    private fun unionStores(a: List<String>, b: List<String>) =
+        if (a.isEmpty() || b.isEmpty()) emptyList() else (a + b).distinct()
+
+    fun addItem(listId: String, rawName: String, qty: String = "", stores: List<String> = emptyList()) {
         val name = rawName.trim().replaceFirstChar { it.uppercase() }
         if (name.isBlank()) return
         Store.update { d ->
@@ -27,7 +30,7 @@ object Ops {
             val existing = d.itemsOf(listId).firstOrNull { norm(it.name) == norm(name) }
             if (existing != null) {
                 return@update d.withItem(existing.id) {
-                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty })
+                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = unionStores(it.stores, stores))
                 }
             }
             // ancien article récurrent en sommeil : on le réveille
@@ -36,11 +39,11 @@ object Ops {
             }
             if (dormant != null) {
                 return@update d.withItem(dormant.id) {
-                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty })
+                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = stores)
                 }
             }
             val rayon = guessRayon(d, list, name)
-            val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, addedBy = Store.me)
+            val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, stores = stores, addedBy = Store.me)
             d.copy(items = d.items + item, hist = touchHist(d.hist, listId, name, rayon))
         }
     }
@@ -88,7 +91,7 @@ object Ops {
         val to = d.list(toListId) ?: return@update d
         val item = d.items.firstOrNull { it.id == itemId } ?: return@update d
         val rayon = if (item.rayon in to.rayons) item.rayon else guessRayon(d, to, item.name)
-        d.withItem(itemId) { it.copy(listId = toListId, rayon = rayon) }
+        d.withItem(itemId) { it.copy(listId = toListId, rayon = rayon, stores = it.stores.filter { s -> s in to.stores }) }
             .let { it.copy(hist = touchHist(it.hist, toListId, item.name, rayon)) }
     }
 

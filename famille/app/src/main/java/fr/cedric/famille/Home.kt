@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -73,8 +74,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-fun AppData.distanceBrands(): Map<String, List<String>> =
-    visibleLists.filter { it.stores.isNotEmpty() }.associate { it.id to it.stores }
 
 @Composable
 fun SyncLine() {
@@ -115,11 +114,12 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<ShopList?>(null) }
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        scope.launch { Distances.refresh(ctx, Store.data.value.distanceBrands(), force = true) }
+        scope.launch { Distances.refresh(ctx, Store.data.value.visibleLists, force = true) }
     }
-    LaunchedEffect(d.visibleLists.map { it.stores }) {
-        if (Distances.hasPermission(ctx)) Distances.refresh(ctx, d.distanceBrands())
+    LaunchedEffect(d.visibleLists.map { it.stores to it.places }) {
+        if (Distances.hasPermission(ctx)) Distances.refresh(ctx, d.visibleLists)
     }
+    var names by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -132,6 +132,7 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
                     Text("Mes listes", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     SyncLine()
                 }
+                IconButton(onClick = { names = true }) { Icon(Icons.Default.Person, "Prénoms") }
                 IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
             }
         }
@@ -195,6 +196,42 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
     }
 
     editing?.let { l -> ListEditDialog(l, isNew = true, onDismiss = { editing = null }) }
+    if (names) NamesDialog(onDismiss = { names = false })
+}
+
+/** Prénoms des deux utilisateurs et propriétaire de ce téléphone. */
+@Composable
+fun NamesDialog(onDismiss: () -> Unit) {
+    val d = Store.data.value
+    var n1 by remember { mutableStateOf(d.memberName("u1")) }
+    var n2 by remember { mutableStateOf(d.memberName("u2")) }
+    var me by remember { mutableStateOf(Store.me.ifBlank { "u1" }) }
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Prénoms") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(n1, { n1 = it }, label = { Text("Personne 1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(n2, { n2 = it }, label = { Text("Personne 2") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Ce téléphone est celui de :", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(me == "u1", { me = "u1" }, label = { Text(n1.ifBlank { "Personne 1" }) })
+                    FilterChip(me == "u2", { me = "u2" }, label = { Text(n2.ifBlank { "Personne 2" }) })
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = n1.isNotBlank() && n2.isNotBlank(), onClick = {
+                if (n1.trim() != d.memberName("u1")) Ops.renameMember("u1", n1)
+                if (n2.trim() != d.memberName("u2")) Ops.renameMember("u2", n2)
+                Store.me = me
+                Reminders.reschedule(ctx, Store.data.value)
+                onDismiss()
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
 
 @Composable

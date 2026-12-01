@@ -4,7 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +63,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,15 +88,24 @@ import fr.cedric.famille.core.Store
 fun ListScreen(listId: String, onBack: () -> Unit) {
     val d by Store.data.collectAsState()
     val dist by Distances.results.collectAsState()
+    val distErr by Distances.errors.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val list = d.list(listId) ?: run { onBack(); return }
     val color = listColor(list)
     var input by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var editList by remember { mutableStateOf(false) }
     var editRayons by remember { mutableStateOf(false) }
+    var editStores by remember { mutableStateOf(false) }
+    var confirmClean by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<Item?>(null) }
+    // sous-liste affichée (null = tous les magasins de la liste)
+    var tab by rememberSaveable(listId) { mutableStateOf<String?>(null) }
+    if (tab != null && tab !in list.stores) tab = null
 
-    val items = d.itemsOf(listId)
+    val all = d.itemsOf(listId)
+    val items = all.filter { it.inStore(tab) }
     val open = items.filter { !it.checked }
     val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
     val order = list.rayons + open.map { it.rayon }.filter { it !in list.rayons }.distinct()
@@ -97,38 +113,73 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     val suggestions = Ops.suggestions(d, list, input)
 
     fun add(text: String) {
-        Ops.addItem(listId, text)
+        Ops.addItem(listId, text, stores = listOfNotNull(tab))
         input = ""
     }
 
     Scaffold(
         topBar = {
-            Column(Modifier.background(color).statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)) {
+            Column(Modifier.background(color).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Retour", tint = Color.White) }
                     Text(list.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-                    if (done.isNotEmpty()) TextButton(onClick = { Ops.clean(listId) }) {
-                        Icon(Icons.Default.Delete, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Nettoyer", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu", tint = Color.White) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            val n = all.count { it.checked }
+                            DropdownMenuItem(
+                                text = { Text(if (n > 0) "Nettoyer les articles cochés ($n)" else "Nettoyer (rien de coché)") },
+                                enabled = n > 0,
+                                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                onClick = { menu = false; confirmClean = true },
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(text = { Text("Modifier la liste") }, onClick = { menu = false; editList = true })
-                            if (!list.isTodo) DropdownMenuItem(text = { Text("Ordre des rayons") }, onClick = { menu = false; editRayons = true })
+                            if (!list.isTodo) {
+                                DropdownMenuItem(text = { Text("Magasins et adresses") }, onClick = { menu = false; editStores = true })
+                                DropdownMenuItem(text = { Text("Ordre des rayons") }, onClick = { menu = false; editRayons = true })
+                            }
                         }
                     }
                 }
-                val ds = dist[listId]
-                if (ds != null && ds.isNotEmpty()) {
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocationOn, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            ds.joinToString("  ·  ") { if (it == ds.first()) it.label else String.format(java.util.Locale.FRENCH, "%s %.0f km", it.brand, it.km) },
-                            color = Color.White, fontSize = 13.sp, maxLines = 2,
-                        )
+                val ds = dist[listId].orEmpty().filter { tab == null || it.brand == tab }
+                val err = distErr[listId]
+                if (list.stores.isNotEmpty()) Row(
+                    Modifier.padding(start = 12.dp, end = 8.dp).clickable {
+                        scope.launch { Distances.refresh(ctx, Store.data.value.visibleLists, force = true) }
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.LocationOn, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        when {
+                            ds.isNotEmpty() -> ds.joinToString("  ·  ") { if (it == ds.first()) it.label else String.format(java.util.Locale.FRENCH, "%s %.0f km", it.brand, it.km) }
+                            !Distances.hasPermission(ctx) -> "Distance : autorise la localisation (écran d'accueil)"
+                            err != null -> "Distance indisponible ($err) · toucher pour réessayer"
+                            else -> "Calcul de la distance…"
+                        },
+                        color = Color.White, fontSize = 13.sp, maxLines = 2,
+                    )
+                }
+                if (list.hasSubStores) {
+                    Row(
+                        Modifier.padding(start = 8.dp, top = 8.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (listOf<String?>(null) + list.stores).forEach { st ->
+                            val sel = tab == st
+                            val n = all.count { !it.checked && it.inStore(st) }
+                            Text(
+                                (st ?: "Tous") + " ($n)",
+                                color = if (sel) color else Color.White,
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                                    .background(if (sel) Color.White else Color.White.copy(alpha = 0.18f))
+                                    .clickable { tab = st }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -142,7 +193,14 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                 OutlinedTextField(
                     value = input, onValueChange = { input = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(if (list.isTodo) "Ajouter une tâche" else "Ajouter un article") },
+                    placeholder = {
+                        Text(when {
+                            list.isTodo -> "Ajouter une tâche"
+                            tab != null -> "Ajouter (seulement chez $tab)"
+                            list.hasSubStores -> "Ajouter (dans tous les magasins)"
+                            else -> "Ajouter un article"
+                        })
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
@@ -175,7 +233,8 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                     ) {
                         its.forEachIndexed { i, it ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ItemRow(it, color, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it })
+                            ItemRow(it, color, showStores = list.hasSubStores && tab == null,
+                                onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it })
                         }
                     }
                 }
@@ -184,13 +243,13 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                 item(key = "h_done") { SectionTitle("Cochés (${done.size})") }
                 item(key = "g_done") {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        done.forEach { ItemRow(it, color, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it }) }
+                        done.forEach { ItemRow(it, color, showStores = false, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it }) }
                     }
                 }
             }
             item {
                 Text(
-                    "Appui sur un article : cocher · appui long : modifier, transférer, supprimer",
+                    "Appui : cocher · appui long : modifier, magasins, transférer, supprimer · ⋮ : nettoyer",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 16.dp).navigationBarsPadding(),
                 )
@@ -198,8 +257,22 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
         }
     }
 
+    if (confirmClean) AlertDialog(
+        onDismissRequest = { confirmClean = false },
+        title = { Text("Nettoyer la liste ?") },
+        text = {
+            val n = all.count { it.checked }
+            val rec = all.count { it.checked && it.recurWeeks > 0 }
+            Text("$n article${if (n > 1) "s" else ""} coché${if (n > 1) "s" else ""} retiré${if (n > 1) "s" else ""}" +
+                (if (list.hasSubStores) " de tous les magasins" else "") + "." +
+                if (rec > 0) " Les $rec récurrent${if (rec > 1) "s" else ""} reviendront automatiquement." else "")
+        },
+        confirmButton = { TextButton(onClick = { Ops.clean(listId); confirmClean = false }) { Text("Nettoyer") } },
+        dismissButton = { TextButton(onClick = { confirmClean = false }) { Text("Annuler") } },
+    )
     if (editList) ListEditDialog(list, isNew = false, onDismiss = { editList = false }, onDeleted = onBack)
     if (editRayons) RayonsDialog(list, onDismiss = { editRayons = false })
+    if (editStores) StoresDialog(list, onDismiss = { editStores = false })
     sheetItem?.let { si ->
         val fresh = d.items.firstOrNull { it.id == si.id } ?: si
         ItemSheet(fresh, d, onDismiss = { sheetItem = null })
@@ -217,7 +290,7 @@ private fun SectionTitle(t: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemRow(it: Item, color: Color, onClick: () -> Unit, onLong: () -> Unit) {
+private fun ItemRow(it: Item, color: Color, showStores: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
@@ -241,6 +314,7 @@ private fun ItemRow(it: Item, color: Color, onClick: () -> Unit, onLong: () -> U
             val sub = listOfNotNull(
                 it.qty.takeIf { q -> q.isNotBlank() }?.let { q -> if (q.all { c -> c.isDigit() }) "x$q" else q },
                 it.note.takeIf { n -> n.isNotBlank() },
+                if (showStores && it.stores.isNotEmpty()) it.stores.joinToString(", ") else null,
                 if (it.recurWeeks > 0) (if (it.recurWeeks == 1) "chaque semaine" else "toutes les ${it.recurWeeks} sem.") else null,
             ).joinToString(" · ")
             if (sub.isNotBlank() && !it.checked) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

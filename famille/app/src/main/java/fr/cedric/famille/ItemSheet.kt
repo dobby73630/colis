@@ -33,6 +33,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -85,6 +86,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
     var note by remember { mutableStateOf(item.note) }
     var rayon by remember { mutableStateOf(item.rayon) }
     var photo by remember { mutableStateOf(item.photo) }
+    var stores by remember { mutableStateOf(item.stores.toSet()) }
     var recur by remember { mutableStateOf(item.recurWeeks > 0) }
     var weeks by remember { mutableStateOf(if (item.recurWeeks > 0) item.recurWeeks else 2) }
     var rayonMenu by remember { mutableStateOf(false) }
@@ -104,6 +106,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
     fun current() = item.copy(
         name = name.trim().ifBlank { item.name }, qty = qty.trim(), note = note.trim(), rayon = rayon, photo = photo,
         recurWeeks = if (recur) weeks else 0,
+        stores = list?.stores?.filter { it in stores } ?: emptyList(),
     )
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
@@ -121,6 +124,19 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
                 DropdownMenu(expanded = rayonMenu, onDismissRequest = { rayonMenu = false }) {
                     (list.rayons.ifEmpty { listOf("Divers") }).forEach { r ->
                         DropdownMenuItem(text = { Text(r) }, onClick = { rayon = r; rayonMenu = false })
+                    }
+                }
+            }
+
+            if (list != null && list.hasSubStores) {
+                Text("Où l'acheter", fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(stores.isEmpty(), { stores = emptySet() }, label = { Text("Tous les magasins") })
+                    list.stores.forEach { st ->
+                        FilterChip(st in stores, {
+                            stores = if (st in stores) stores - st else stores + st
+                            if (stores.size == list.stores.size) stores = emptySet()
+                        }, label = { Text(st) })
                     }
                 }
             }

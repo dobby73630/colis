@@ -43,22 +43,43 @@ object ListType {
     const val TODO = "todo"       // choses à faire, sans magasin
 }
 
+/** Magasin précis choisi pour une enseigne (adresse fixe). */
+data class Place(
+    val brand: String,
+    val name: String,
+    val address: String,
+    val lat: Double,
+    val lon: Double,
+) {
+    fun toJson() = JSONObject().put("brand", brand).put("name", name).put("addr", address).put("lat", lat).put("lon", lon)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Place(o.optString("brand"), o.optString("name"), o.optString("addr"),
+            o.optDouble("lat"), o.optDouble("lon"))
+    }
+}
+
 data class ShopList(
     val id: String = newId(),
     val name: String,
     val type: String = ListType.AUTRE,
     val stores: List<String> = emptyList(),   // enseignes pour la distance
     val rayons: List<String> = emptyList(),   // ordre des rayons dans le magasin
+    val places: List<Place> = emptyList(),    // magasins précis épinglés (sinon le plus proche)
     val color: Int = 0,                       // index de couleur
     val position: Int = 0,
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
 ) {
     val isTodo get() = type == ListType.TODO
+    /** Plusieurs magasins dans la même liste (ex. Bio : Satoriz, Biocoop, Biofrais). */
+    val hasSubStores get() = stores.size >= 2
+    fun place(brand: String) = places.firstOrNull { it.brand == brand }
 
     fun toJson() = JSONObject()
         .put("id", id).put("name", name).put("type", type)
         .put("stores", JSONArray(stores)).put("rayons", JSONArray(rayons))
+        .put("places", JSONArray(places.map { it.toJson() }))
         .put("color", color).put("pos", position)
         .put("u", updatedAt).put("del", deleted)
 
@@ -69,6 +90,7 @@ data class ShopList(
             type = o.optString("type", ListType.AUTRE),
             stores = o.optJSONArray("stores").strings(),
             rayons = o.optJSONArray("rayons").strings(),
+            places = o.optJSONArray("places").objs().map(Place::fromJson),
             color = o.optInt("color"),
             position = o.optInt("pos"),
             updatedAt = o.optLong("u"),
@@ -87,6 +109,7 @@ data class Item(
     val qty: String = "",
     val note: String = "",
     val photo: String = "",          // nom du fichier dans Dropbox /photos
+    val stores: List<String> = emptyList(), // magasins de la liste où l'acheter ; vide = tous
     val checked: Boolean = false,
     val checkedAt: Long = 0,
     val recurWeeks: Int = 0,         // 0 = pas récurrent
@@ -99,9 +122,12 @@ data class Item(
     /** Visible dans la liste (pas supprimé, pas en attente de sa prochaine récurrence). */
     fun isActive(day: Long = today()) = !deleted && dormantUntil <= day
 
+    /** Visible dans la sous-liste d'un magasin (null = vue « Tous »). */
+    fun inStore(store: String?) = store == null || stores.isEmpty() || store in stores
+
     fun toJson() = JSONObject()
         .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
-        .put("qty", qty).put("note", note).put("photo", photo)
+        .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
         .put("chk", checked).put("chkAt", checkedAt)
         .put("rec", recurWeeks).put("dorm", dormantUntil)
         .put("by", addedBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
@@ -115,6 +141,7 @@ data class Item(
             qty = o.optString("qty"),
             note = o.optString("note"),
             photo = o.optString("photo"),
+            stores = o.optJSONArray("st").strings(),
             checked = o.optBoolean("chk"),
             checkedAt = o.optLong("chkAt"),
             recurWeeks = o.optInt("rec"),
@@ -167,6 +194,7 @@ data class Event(
     val recur: String = Recur.NONE,
     val reminders: List<Int> = listOf(60), // minutes avant
     val note: String = "",
+    val color: Int = -1,              // index de couleur choisi ; -1 = couleur de la personne
     val createdBy: String = "",
     val modifiedBy: String = "",
     val updatedAt: Long = nowMs(),
@@ -177,7 +205,7 @@ data class Event(
     fun toJson() = JSONObject()
         .put("id", id).put("title", title).put("start", start).put("allDay", allDay)
         .put("dur", durationMin).put("who", assignee).put("recur", recur)
-        .put("rem", JSONArray(reminders)).put("note", note)
+        .put("rem", JSONArray(reminders)).put("note", note).put("color", color)
         .put("cby", createdBy).put("mby", modifiedBy)
         .put("u", updatedAt).put("del", deleted)
 
@@ -192,6 +220,7 @@ data class Event(
             recur = o.optString("recur", Recur.NONE),
             reminders = o.optJSONArray("rem").ints(),
             note = o.optString("note"),
+            color = o.optInt("color", -1),
             createdBy = o.optString("cby"),
             modifiedBy = o.optString("mby"),
             updatedAt = o.optLong("u"),

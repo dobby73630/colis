@@ -147,7 +147,7 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                                 val inMonth = YearMonth.from(day) == month
                                 val isSel = selected == day
                                 val isToday = day == today
-                                val dots = monthOcc.filter { it.start.toLocalDate() == day }.map { it.event.assignee }.distinct().take(3)
+                                val dots = monthOcc.filter { it.start.toLocalDate() == day }.map { it.event }.distinctBy { if (it.color >= 0) "c${it.color}" else it.assignee }.take(3)
                                 val fg = when {
                                     isSel -> MaterialTheme.colorScheme.onPrimary
                                     isToday -> MaterialTheme.colorScheme.primary
@@ -167,7 +167,7 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                                     Text("${day.dayOfMonth}", fontSize = 15.sp, color = fg,
                                         fontWeight = if (isToday) FontWeight.Black else if (inMonth) FontWeight.SemiBold else FontWeight.Normal)
                                     Row(Modifier.height(7.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        dots.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSel) fg else memberColor(it))) }
+                                        dots.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSel) fg else eventColor(it))) }
                                     }
                                 }
                             }
@@ -194,7 +194,7 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Row(Modifier.padding(14.dp)) {
-                        Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(2.dp)).background(memberColor(e.assignee)))
+                        Box(Modifier.width(5.dp).height(56.dp).clip(RoundedCornerShape(2.dp)).background(eventColor(e)))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row {
@@ -250,6 +250,7 @@ private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Un
     var recur by remember { mutableStateOf(e.recur) }
     var reminders by remember { mutableStateOf(e.reminders.toSet()) }
     var note by remember { mutableStateOf(e.note) }
+    var color by remember { mutableStateOf(e.color) }
     var confirmDelete by remember { mutableStateOf(false) }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -290,6 +291,23 @@ private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Un
                     FilterChip(m in reminders, { reminders = if (m in reminders) reminders - m else reminders + m }, label = { Text(reminderLabel(m)) })
                 }
             }
+            Label("Couleur")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(memberColor(who)).clickable { color = -1 },
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (color < 0) "✓" else "A", color = MaterialTheme.colorScheme.background, fontWeight = FontWeight.Bold) }
+                EVENT_COLORS.forEachIndexed { i, c ->
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).background(if (isDark()) c.second else c.first).clickable { color = i },
+                        contentAlignment = Alignment.Center,
+                    ) { if (color == i) Text("✓", color = MaterialTheme.colorScheme.background, fontWeight = FontWeight.Bold) }
+                }
+            }
+            Text(
+                if (color < 0) "A = couleur de la personne (automatique)" else EVENT_COLORS[color].third,
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
             if (!isNew && e.modifiedBy.isNotBlank()) Text(
                 "Modifié par " + d.memberName(e.modifiedBy), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -301,7 +319,7 @@ private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Un
                 Button(enabled = title.isNotBlank(), onClick = {
                     val s = if (allDay) start.toLocalDate().atStartOfDay() else start
                     Ops.saveEvent(e.copy(title = title.trim(), start = s.toMs(), allDay = allDay, assignee = who,
-                        recur = recur, reminders = reminders.sorted(), note = note.trim()))
+                        recur = recur, reminders = reminders.sorted(), note = note.trim(), color = color))
                     onDismiss()
                 }, modifier = Modifier.weight(2f).height(48.dp)) { Text("Enregistrer") }
             }
