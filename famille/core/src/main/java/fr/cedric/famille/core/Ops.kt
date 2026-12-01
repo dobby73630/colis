@@ -13,12 +13,12 @@ object Ops {
      */
     fun applyRecurrence() {
         val day = today()
-        fun due(it: Item) = !it.deleted && it.recurWeeks > 0 && it.nextDue() <= day
+        fun due(it: Item) = !it.deleted && it.recurDays > 0 && it.nextDue() <= day
         if (Store.data.value.items.none { due(it) }) return
         Store.update { d ->
             d.copy(items = d.items.map {
                 if (!due(it)) return@map it
-                val step = 7L * it.recurWeeks
+                val step = it.recurDays.toLong()
                 var next = it.nextDue()
                 while (next + step <= day) next += step
                 it.copy(checked = false, checkedAt = 0, dormantUntil = 0, recurFrom = next,
@@ -31,9 +31,9 @@ object Ops {
     fun guessRayon(d: AppData, list: ShopList, name: String): String {
         if (list.isTodo) return ""
         val n = norm(name)
-        d.hist.firstOrNull { it.listId == list.id && norm(it.name) == n && it.rayon.isNotBlank() }
+        d.products.firstOrNull { it.listId == list.id && norm(it.name) == n && it.rayon.isNotBlank() }
             ?.let { return it.rayon }
-        d.hist.filter { norm(it.name) == n && it.rayon in list.rayons }.maxByOrNull { it.lastUsed }
+        d.products.filter { norm(it.name) == n && it.rayon in list.rayons }.maxByOrNull { it.lastUsed }
             ?.let { return it.rayon }
         val r = Catalog.rayonOf(list.type, name)
         return if (r != null && (list.rayons.isEmpty() || r in list.rayons)) r else "Divers"
@@ -74,7 +74,9 @@ object Ops {
     private fun touchHist(hist: List<Hist>, listId: String, name: String, rayon: String): List<Hist> {
         val key = listId + "|" + norm(name)
         val cur = hist.firstOrNull { it.key == key }
-        val h = Hist(listId, name, rayon, (cur?.count ?: 0) + 1, nowMs())
+        val h = if (cur != null && !cur.deleted) cur.copy(rayon = rayon.ifBlank { cur.rayon }, count = cur.count + 1, lastUsed = nowMs())
+            else Hist(listId, cur?.name ?: name, rayon, (cur?.count ?: 0) + 1, nowMs(), cur?.price ?: -1.0, cur?.priceAt ?: 0,
+                editedAt = if (cur != null) nowMs() else 0)
         return hist.filter { it.key != key } + h
     }
 
@@ -90,7 +92,7 @@ object Ops {
         val day = today()
         d.copy(items = d.items.map {
             if (it.listId == listId && it.checked && it.isActive(day)) {
-                if (it.recurWeeks > 0) it.copy(checked = false, checkedAt = 0,
+                if (it.recurDays > 0) it.copy(checked = false, checkedAt = 0,
                     dormantUntil = it.nextDue(), updatedAt = nowMs(), modBy = Store.me)
                 else it.copy(deleted = true, updatedAt = nowMs(), modBy = Store.me)
             } else it
@@ -102,15 +104,15 @@ object Ops {
         val hist = if (list != null) {
             val key = item.listId + "|" + norm(item.name)
             val cur = d.hist.firstOrNull { it.key == key }
-            if (cur != null) d.hist.map { if (it.key == key) it.copy(name = item.name, rayon = item.rayon) else it }
+            if (cur != null) d.hist.map { if (it.key == key) it.copy(name = item.name, rayon = item.rayon, deleted = false, editedAt = nowMs()) else it }
             else d.hist + Hist(item.listId, item.name, item.rayon, 1, nowMs())
         } else d.hist
         val old = d.items.firstOrNull { it.id == item.id }
         var fixed = item
-        if (old != null && old.recurWeeks == 0 && item.recurWeeks > 0) {
+        if (old != null && old.recurDays == 0 && item.recurDays > 0) {
             // récurrence activée après coup : depuis l'inscription, ou aujourd'hui si c'est déjà dépassé
             val start = old.recurFrom
-            fixed = item.copy(recurFrom = if (start + 7L * item.recurWeeks <= today()) today() else start)
+            fixed = item.copy(recurFrom = if (start + item.recurDays <= today()) today() else start)
         }
         d.copy(items = d.items.map { if (it.id == item.id) fixed.copy(updatedAt = nowMs(), modBy = Store.me) else it }, hist = hist)
     }
@@ -130,7 +132,7 @@ object Ops {
         val q = norm(typed)
         val inList = d.itemsOf(list.id).filter { !it.checked }.map { norm(it.name) }.toSet()
         val out = LinkedHashMap<String, String>()
-        val histL = d.hist.filter { it.listId == list.id }.sortedByDescending { it.count * 1_000_000_000_000L + it.lastUsed }
+        val histL = d.products.filter { it.listId == list.id }.sortedByDescending { it.count * 1_000_000_000_000L + it.lastUsed }
         fun accept(name: String) {
             val n = norm(name)
             if (n !in inList && n !in out) out[n] = name
@@ -152,6 +154,78 @@ object Ops {
         cat.filter { wordMatch(it) }.sortedBy { it.length }.forEach { accept(it) }
         if (q.length >= 3) cat.filter { norm(it).contains(q) }.sortedBy { it.length }.forEach { accept(it) }
         return out.values.take(max)
+    }
+
+    // ------------------------------------------------------------ prix
+
+    /** Enregistre le prix payé pour un produit (partagé avec l'autre téléphone). */
+    fun setPrice(listId: String, name: String, price: Double?, store: String? = null, alias: String? = null) = Store.update { d ->
+        val key = listId + "|" + norm(name)
+        val cur = d.hist.firstOrNull { it.key == key }
+        val p = price ?: -1.0
+        val base = cur?.copy(deleted = false)
+            ?: d.list(listId)?.let { Hist(listId, name, guessRayon(d, it, name), 1, nowMs()) }
+            ?: Hist(listId, name, "", 1, nowMs())
+        var h = base.copy(price = p, priceAt = nowMs())
+        if (store != null) h = h.copy(storePrices = if (price == null) h.storePrices - store else h.storePrices + (store to price))
+        if (!alias.isNullOrBlank()) h = h.copy(aliases = (h.aliases + norm(alias)).distinct().sorted())
+        d.copy(hist = d.hist.filter { it.key != key } + h)
+    }
+
+    /** Quantité numérique d'un article (« 2 », « x3 ») ; 1 sinon. */
+    fun qtyCount(qty: String): Int = Regex("^x?\\s*(\\d{1,3})$").find(qty.trim().lowercase())?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
+    // ------------------------------------------------------------ mes produits
+
+    /** Crée ou modifie un produit connu (renommage compris). */
+    fun saveProduct(old: Hist?, listId: String, name: String, rayon: String, price: Double?) = Store.update { d ->
+        val now = nowMs()
+        var hist = d.hist
+        val newKey = listId + "|" + norm(name)
+        if (old != null && old.key != newKey) {
+            hist = hist.map { if (it.key == old.key) it.copy(deleted = true, editedAt = now) else it }
+        }
+        val cur = hist.firstOrNull { it.key == newKey }
+        val base = cur ?: old?.copy(listId = listId) ?: Hist(listId, name, rayon, 0, now)
+        val p = price ?: -1.0
+        val h = base.copy(listId = listId, name = name.trim(), rayon = rayon, deleted = false, editedAt = now,
+            price = if (price != null || base.hasPrice) p else -1.0,
+            priceAt = if (price != base.price.takeIf { base.hasPrice }) now else base.priceAt,
+            count = maxOf(base.count, old?.count ?: 0, 2)) // compte >= 2 : proposé dans « Souvent achetés »
+        d.copy(hist = hist.filter { it.key != newKey } + h)
+    }
+
+    fun deleteProduct(h: Hist) = Store.update { d ->
+        d.copy(hist = d.hist.map { if (it.key == h.key) it.copy(deleted = true, editedAt = nowMs()) else it })
+    }
+
+    // ------------------------------------------------------------ achats récurrents
+
+    /**
+     * Nouvel achat récurrent : l'article est créé dans sa liste (et ses
+     * magasins). S'il n'est pas à acheter tout de suite, il apparaîtra à sa
+     * première échéance.
+     */
+    fun addRecurring(listId: String, rawName: String, days: Int, stores: List<String>, now: Boolean, qty: String = "") {
+        val name = rawName.trim().replaceFirstChar { it.uppercase() }
+        if (name.isBlank() || days <= 0) return
+        Store.update { d ->
+            val list = d.list(listId) ?: return@update d
+            val day = today()
+            val existing = d.items.firstOrNull { it.listId == listId && !it.deleted && norm(it.name) == norm(name) }
+            val base = existing ?: Item(listId = listId, name = name, rayon = guessRayon(d, list, name), addedBy = Store.me)
+            val item = base.copy(
+                recurDays = days, recurFrom = day, stores = stores, qty = qty.ifBlank { base.qty },
+                checked = false, checkedAt = 0, dormantUntil = if (now) 0 else day + days,
+                updatedAt = nowMs(), modBy = Store.me,
+            )
+            val items = if (existing != null) d.items.map { if (it.id == item.id) item else it } else d.items + item
+            d.copy(items = items, hist = touchHist(d.hist, listId, name, item.rayon))
+        }
+    }
+
+    fun stopRecurring(itemId: String) = Store.update { d ->
+        d.withItem(itemId) { if (it.isActive()) it.copy(recurDays = 0) else it.copy(recurDays = 0, deleted = true) }
     }
 
     // ------------------------------------------------------------ listes

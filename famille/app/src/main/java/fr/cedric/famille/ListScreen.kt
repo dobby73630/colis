@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,6 +83,8 @@ import fr.cedric.famille.core.Item
 import fr.cedric.famille.core.Ops
 import fr.cedric.famille.core.ShopList
 import fr.cedric.famille.core.Store
+import fr.cedric.famille.core.periodLabel
+import fr.cedric.famille.core.euros
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,6 +103,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     var editStores by remember { mutableStateOf(false) }
     var confirmClean by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<Item?>(null) }
+    var priceFor by remember { mutableStateOf<Item?>(null) }
     // sous-liste affichée (null = tous les magasins de la liste)
     var tab by rememberSaveable(listId) { mutableStateOf<String?>(null) }
     if (tab != null && tab !in list.stores) tab = null
@@ -116,6 +120,17 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
         Ops.addItem(listId, text, stores = listOfNotNull(tab))
         input = ""
     }
+
+    fun tick(it: Item) {
+        Ops.toggle(it.id)
+        priceFor = if (!it.checked && !list.isTodo) it else if (priceFor?.id == it.id) null else priceFor
+    }
+
+    // budget : prix connus × quantité
+    fun cost(its: List<Item>) = its.sumOf { (d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()) ?: 0.0) * Ops.qtyCount(it.qty) }
+    val spent = cost(done)
+    val left = cost(open)
+    val noPrice = open.count { d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()) == null }
 
     Scaffold(
         topBar = {
@@ -162,6 +177,12 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                         color = Color.White, fontSize = 13.sp, maxLines = 2,
                     )
                 }
+                if (!list.isTodo && (spent > 0 || left > 0)) Text(
+                    "Dépensé ~${euros(spent)} · Reste ~${euros(left)}" +
+                        (if (noPrice > 0) " · $noPrice sans prix" else ""),
+                    color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                    modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+                )
                 if (list.hasSubStores) {
                     Row(
                         Modifier.padding(start = 8.dp, top = 8.dp).horizontalScroll(rememberScrollState()),
@@ -182,6 +203,13 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        },
+        bottomBar = {
+            priceFor?.let { pf ->
+                PriceBar(pf.name, d.priceOf(listId, pf.name, tab ?: pf.stores.singleOrNull()),
+                    onSave = { p -> Ops.setPrice(listId, pf.name, p, tab ?: pf.stores.singleOrNull()); priceFor = null },
+                    onClose = { priceFor = null })
             }
         },
     ) { pad ->
@@ -234,7 +262,8 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                         its.forEachIndexed { i, it ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ItemRow(it, color, showStores = list.hasSubStores && tab == null,
-                                onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it })
+                                price = d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()),
+                                onClick = { tick(it) }, onLong = { sheetItem = it })
                         }
                     }
                 }
@@ -243,7 +272,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                 item(key = "h_done") { SectionTitle("Cochés (${done.size})") }
                 item(key = "g_done") {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        done.forEach { ItemRow(it, color, showStores = false, onClick = { Ops.toggle(it.id) }, onLong = { sheetItem = it }) }
+                        done.forEach { ItemRow(it, color, showStores = false, price = d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()), onClick = { tick(it) }, onLong = { sheetItem = it }) }
                     }
                 }
             }
@@ -262,7 +291,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
         title = { Text("Nettoyer la liste ?") },
         text = {
             val n = all.count { it.checked }
-            val rec = all.count { it.checked && it.recurWeeks > 0 }
+            val rec = all.count { it.checked && it.recurDays > 0 }
             Text("$n article${if (n > 1) "s" else ""} coché${if (n > 1) "s" else ""} retiré${if (n > 1) "s" else ""}" +
                 (if (list.hasSubStores) " de tous les magasins" else "") + "." +
                 if (rec > 0) " Les $rec récurrent${if (rec > 1) "s" else ""} reviendront automatiquement." else "")
@@ -279,6 +308,29 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     }
 }
 
+/** Saisie rapide du prix après avoir coché un article. */
+@Composable
+private fun PriceBar(name: String, known: Double?, onSave: (Double?) -> Unit, onClose: () -> Unit) {
+    var txt by remember(name) { mutableStateOf(known?.let { formatPrice(it) } ?: "") }
+    androidx.compose.material3.Surface(tonalElevation = 6.dp, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Prix de $name", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                modifier = Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
+            OutlinedTextField(
+                txt, { txt = it }, singleLine = true, modifier = Modifier.width(110.dp),
+                suffix = { Text("€") },
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave(parsePrice(txt)) }),
+            )
+            TextButton(onClick = { onSave(parsePrice(txt)) }) { Text("OK") }
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Fermer") }
+        }
+    }
+}
+
 @Composable
 private fun SectionTitle(t: String) {
     Text(
@@ -290,7 +342,7 @@ private fun SectionTitle(t: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemRow(it: Item, color: Color, showStores: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?, onClick: () -> Unit, onLong: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
@@ -315,12 +367,16 @@ private fun ItemRow(it: Item, color: Color, showStores: Boolean, onClick: () -> 
                 it.qty.takeIf { q -> q.isNotBlank() }?.let { q -> if (q.all { c -> c.isDigit() }) "x$q" else q },
                 it.note.takeIf { n -> n.isNotBlank() },
                 if (showStores && it.stores.isNotEmpty()) it.stores.joinToString(", ") else null,
-                if (it.recurWeeks > 0) (if (it.recurWeeks == 1) "chaque semaine" else "toutes les ${it.recurWeeks} sem.") else null,
+                if (it.recurDays > 0) periodLabel(it.recurDays) else null,
             ).joinToString(" · ")
             if (sub.isNotBlank() && !it.checked) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (price != null) Text(
+            String.format(java.util.Locale.FRENCH, "%.2f €", price * Ops.qtyCount(it.qty)),
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp),
+        )
         if (it.photo.isNotBlank()) PhotoThumb(it.photo, 36)
-        if (it.recurWeeks > 0) Icon(Icons.Default.Refresh, "Récurrent", tint = color, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+        if (it.recurDays > 0) Icon(Icons.Default.Refresh, "Récurrent", tint = color, modifier = Modifier.padding(start = 6.dp).size(18.dp))
     }
 }
 

@@ -50,7 +50,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val d by Store.data.collectAsState()
@@ -83,6 +83,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                     FilterChip(theme == k, { Store.setThemeMode(k) }, label = { Text(v) })
                 }
             }
+        }
+
+        Section("Mes produits") {
+            Text(
+                "Produits appris et ajoutés à la main : renommer, rayon, prix, supprimer, ou préparer des produits qui ne sont pas dans le catalogue.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = onProducts) { Text("Ouvrir mes produits (" + d.products.size + ")") }
         }
 
         Section("Personnes") {

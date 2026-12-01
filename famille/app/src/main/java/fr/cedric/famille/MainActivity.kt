@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.Icon
@@ -58,6 +59,8 @@ sealed interface Nav {
     data object Home : Nav
     data class ListN(val id: String) : Nav
     data object Settings : Nav
+    data object Recurring : Nav
+    data object Products : Nav
 }
 
 @Composable
@@ -76,11 +79,13 @@ fun Root(startTab: String, startList: String? = null) {
         return
     }
 
-    BackHandler(enabled = nav != Nav.Home) { nav = Nav.Home }
+    BackHandler(enabled = nav != Nav.Home) { nav = if (nav == Nav.Products) Nav.Settings else Nav.Home }
 
     when (val n = nav) {
         is Nav.ListN -> ListScreen(n.id, onBack = { nav = Nav.Home })
-        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home })
+        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home }, onProducts = { nav = Nav.Products })
+        Nav.Recurring -> RecurringScreen(onBack = { nav = Nav.Home })
+        Nav.Products -> ProductsScreen(onBack = { nav = Nav.Settings })
         Nav.Home -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -92,12 +97,20 @@ fun Root(startTab: String, startList: String? = null) {
                         selected = tab == "agenda", onClick = { tab = "agenda" },
                         icon = { Icon(Icons.Default.DateRange, null) }, label = { Text("Agenda") },
                     )
+                    NavigationBarItem(
+                        selected = tab == "tickets", onClick = { tab = "tickets" },
+                        icon = { Icon(Icons.Default.Create, null) }, label = { Text("Tickets") },
+                    )
                 }
             },
         ) { pad ->
             val m = Modifier.padding(pad)
-            if (tab == "lists") HomeScreen(m, onOpen = { nav = Nav.ListN(it) }, onSettings = { nav = Nav.Settings })
-            else AgendaScreen(m, onSettings = { nav = Nav.Settings })
+            when (tab) {
+                "lists" -> HomeScreen(m, onOpen = { nav = Nav.ListN(it) }, onSettings = { nav = Nav.Settings },
+                    onRecurring = { nav = Nav.Recurring })
+                "tickets" -> ReceiptScreen(m)
+                else -> AgendaScreen(m, onSettings = { nav = Nav.Settings })
+            }
         }
     }
 }

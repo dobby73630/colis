@@ -20,8 +20,8 @@ android {
         applicationId = "fr.cedric.famille"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
 
     signingConfigs {
@@ -64,6 +64,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Lecture des tickets de caisse sur le téléphone (sans internet)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Envoi de la connexion Dropbox à la montre
     implementation("com.google.android.gms:play-services-wearable:18.2.0")

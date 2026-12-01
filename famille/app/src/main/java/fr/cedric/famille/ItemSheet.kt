@@ -87,8 +87,10 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
     var rayon by remember { mutableStateOf(item.rayon) }
     var photo by remember { mutableStateOf(item.photo) }
     var stores by remember { mutableStateOf(item.stores.toSet()) }
-    var recur by remember { mutableStateOf(item.recurWeeks > 0) }
-    var weeks by remember { mutableStateOf(if (item.recurWeeks > 0) item.recurWeeks else 2) }
+    var recur by remember { mutableStateOf(item.recurDays > 0) }
+    var days by remember { mutableStateOf(if (item.recurDays > 0) item.recurDays else 7) }
+    val oldPrice = d.priceOf(item.listId, item.name)
+    var price by remember { mutableStateOf(oldPrice?.let { formatPrice(it) } ?: "") }
     var rayonMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -105,7 +107,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
 
     fun current() = item.copy(
         name = name.trim().ifBlank { item.name }, qty = qty.trim(), note = note.trim(), rayon = rayon, photo = photo,
-        recurWeeks = if (recur) weeks else 0,
+        recurDays = if (recur) days else 0,
         stores = list?.stores?.filter { it in stores } ?: emptyList(),
     )
 
@@ -154,6 +156,11 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
             }
 
             OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                price, { price = it }, label = { Text("Prix (€, pour 1)") }, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (photo.isNotBlank()) PhotoThumb(photo, 64)
@@ -177,20 +184,14 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Article récurrent", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Achat récurrent", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Switch(checked = recur, onCheckedChange = { recur = it })
                     }
                     if (recur) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Revient toutes les", modifier = Modifier.weight(1f))
-                            FilledTonalIconButton(onClick = { if (weeks > 1) weeks-- }) { Text("−", fontSize = 18.sp) }
-                            Text("$weeks", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                            FilledTonalIconButton(onClick = { if (weeks < 26) weeks++ }) { Text("+", fontSize = 18.sp) }
-                            Text(if (weeks > 1) " semaines" else " semaine")
-                        }
+                        PeriodPicker(days) { days = it }
                         val fmt = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
-                        val start = if (item.recurWeeks == 0 && item.recurFrom + 7L * weeks <= today()) today() else item.recurFrom
-                        val next = LocalDate.ofEpochDay(start + 7L * weeks)
+                        val start = if (item.recurDays == 0 && item.recurFrom + days <= today()) today() else item.recurFrom
+                        val next = LocalDate.ofEpochDay(start + days)
                         Text(
                             "Compté depuis son inscription sur la liste (" + LocalDate.ofEpochDay(start).format(fmt) + "). " +
                                 "Il revient non coché le " + next.format(fmt) + ", même si tu n'as pas nettoyé la liste.",
@@ -220,7 +221,10 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
                 }
                 Button(enabled = !busy, onClick = {
                     busy = true
-                    Ops.saveItem(current())
+                    val c = current()
+                    Ops.saveItem(c)
+                    val np = parsePrice(price)
+                    if (np != oldPrice) Ops.setPrice(c.listId, c.name, np)
                     onDismiss()
                 }, modifier = Modifier.weight(2f).height(48.dp)) { Text("Enregistrer") }
             }
@@ -238,6 +242,9 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
     )
 }
+
+fun parsePrice(s: String): Double? = s.trim().replace(",", ".").replace("€", "").trim().toDoubleOrNull()
+fun formatPrice(v: Double): String = String.format(Locale.FRENCH, "%.2f", v)
 
 /** Réduit la photo (1280 px max), la remet droite et l'enregistre ; retourne son nom. */
 private fun savePhoto(ctx: Context, uri: Uri): String? = runCatching {

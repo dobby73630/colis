@@ -106,7 +106,7 @@ fun Avatar(id: String, name: String, size: Int = 32) {
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> Unit, onRecurring: () -> Unit) {
     val d by Store.data.collectAsState()
     val dist by Distances.results.collectAsState()
     val distStatus by Distances.status.collectAsState()
@@ -177,6 +177,24 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
                             else -> Catalog.TYPE_LABELS[l.type] ?: ""
                         }
                         Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        item {
+            val nRec = d.items.count { !it.deleted && it.recurDays > 0 && d.list(it.listId) != null }
+            Card(
+                Modifier.fillMaxWidth().clickable { onRecurring() },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Refresh, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Achats récurrents", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("$nRec article${if (nRec > 1) "s" else ""} qui reviennent tout seuls dans leurs listes",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
             }

@@ -112,7 +112,7 @@ data class Item(
     val stores: List<String> = emptyList(), // magasins de la liste où l'acheter ; vide = tous
     val checked: Boolean = false,
     val checkedAt: Long = 0,
-    val recurWeeks: Int = 0,         // 0 = pas récurrent
+    val recurDays: Int = 0,          // période en jours ; 0 = pas récurrent
     val recurFrom: Long = today(),   // jour (epochDay) de départ du cycle : inscription sur la liste
     val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent nettoyé
     val addedBy: String = "",
@@ -125,7 +125,7 @@ data class Item(
     fun isActive(day: Long = today()) = !deleted && dormantUntil <= day
 
     /** Prochain retour d'un article récurrent (jour epochDay). */
-    fun nextDue(): Long = recurFrom + 7L * recurWeeks
+    fun nextDue(): Long = recurFrom + recurDays.toLong()
 
     /** Visible dans la sous-liste d'un magasin (null = vue « Tous »). */
     fun inStore(store: String?) = store == null || stores.isEmpty() || store in stores
@@ -134,7 +134,7 @@ data class Item(
         .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
         .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
         .put("chk", checked).put("chkAt", checkedAt)
-        .put("rec", recurWeeks).put("rf", recurFrom).put("dorm", dormantUntil)
+        .put("recd", recurDays).put("rec", recurDays / 7).put("rf", recurFrom).put("dorm", dormantUntil)
         .put("by", addedBy).put("mby", modBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
 
     companion object {
@@ -149,7 +149,7 @@ data class Item(
             stores = o.optJSONArray("st").strings(),
             checked = o.optBoolean("chk"),
             checkedAt = o.optLong("chkAt"),
-            recurWeeks = o.optInt("rec"),
+            recurDays = if (o.has("recd")) o.optInt("recd") else o.optInt("rec") * 7,
             recurFrom = o.optLong("rf", 0).takeIf { it > 0 }
                 ?: java.time.Instant.ofEpochMilli(o.optLong("c")).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay(),
             dormantUntil = o.optLong("dorm"),
@@ -162,23 +162,38 @@ data class Item(
     }
 }
 
-/** Historique des articles achetés par liste : sert à la saisie prédictive. */
+/**
+ * Produits connus d'une liste (achats passés et produits ajoutés à la main
+ * dans « Mes produits ») : saisie prédictive, rayon habituel, dernier prix.
+ */
 data class Hist(
     val listId: String,
     val name: String,
     val rayon: String,
     val count: Int,
     val lastUsed: Long,
+    val price: Double = -1.0,    // dernier prix payé (€), -1 = inconnu
+    val priceAt: Long = 0,
+    val editedAt: Long = 0,      // renommage, rayon, suppression
+    val deleted: Boolean = false,
+    val storePrices: Map<String, Double> = emptyMap(), // prix par magasin (sous-listes)
+    val aliases: List<String> = emptyList(),           // libellés des tickets de caisse (normalisés)
 ) {
     val key get() = listId + "|" + norm(name)
+    val hasPrice get() = price >= 0
 
     fun toJson() = JSONObject().put("list", listId).put("name", name)
         .put("rayon", rayon).put("n", count).put("t", lastUsed)
+        .put("p", price).put("pt", priceAt).put("e", editedAt).put("del", deleted)
+        .put("sp", JSONObject(storePrices as Map<*, *>)).put("al", JSONArray(aliases))
 
     companion object {
         fun fromJson(o: JSONObject) = Hist(
             o.optString("list"), o.optString("name"), o.optString("rayon"),
             o.optInt("n"), o.optLong("t"),
+            o.optDouble("p", -1.0), o.optLong("pt"), o.optLong("e"), o.optBoolean("del"),
+            storePrices = o.optJSONObject("sp")?.let { j -> j.keys().asSequence().associateWith { j.optDouble(it) } } ?: emptyMap(),
+            aliases = o.optJSONArray("al").strings(),
         )
     }
 }
@@ -254,6 +269,16 @@ data class AppData(
     val visibleLists get() = lists.filter { !it.deleted }.sortedBy { it.position }
     fun list(id: String) = lists.firstOrNull { it.id == id && !it.deleted }
     fun itemsOf(listId: String) = items.filter { it.listId == listId && it.isActive() }
+    val products get() = hist.filter { !it.deleted }
+
+    /** Dernier prix connu d'un produit (cette liste d'abord, sinon une autre). */
+    fun priceOf(listId: String, name: String, store: String? = null): Double? {
+        val n = norm(name)
+        if (store != null) hist.firstOrNull { !it.deleted && it.listId == listId && norm(it.name) == n }
+            ?.storePrices?.get(store)?.let { return it }
+        val own = hist.firstOrNull { !it.deleted && it.listId == listId && norm(it.name) == n && it.hasPrice }
+        return (own ?: hist.filter { !it.deleted && norm(it.name) == n && it.hasPrice }.maxByOrNull { it.priceAt })?.price
+    }
 
     fun toJson(): JSONObject = JSONObject()
         .put("v", 1)
@@ -317,10 +342,15 @@ fun merge(a: AppData, b: AppData): AppData {
     val hist = LinkedHashMap<String, Hist>()
     for (h in a.hist + b.hist) {
         val cur = hist[h.key]
-        hist[h.key] = when {
-            cur == null -> h
-            h.lastUsed >= cur.lastUsed -> h.copy(count = maxOf(h.count, cur.count))
-            else -> cur.copy(count = maxOf(h.count, cur.count))
+        hist[h.key] = if (cur == null) h else {
+            val base = if (h.editedAt != cur.editedAt) (if (h.editedAt > cur.editedAt) h else cur)
+                else if (h.lastUsed >= cur.lastUsed) h else cur
+            val pr = if (h.priceAt >= cur.priceAt) h else cur
+            val other = if (pr === h) cur else h
+            base.copy(count = maxOf(h.count, cur.count), lastUsed = maxOf(h.lastUsed, cur.lastUsed),
+                price = pr.price, priceAt = pr.priceAt,
+                storePrices = other.storePrices + pr.storePrices,
+                aliases = (h.aliases + cur.aliases).distinct().sorted())
         }
     }
     return AppData(
@@ -342,3 +372,15 @@ fun JSONArray?.ints(): List<Int> =
 
 fun JSONArray?.objs(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+/** « tous les jours », « tous les 3 jours », « chaque semaine », « toutes les 2 semaines ». */
+fun periodLabel(days: Int): String = when {
+    days <= 0 -> ""
+    days == 1 -> "tous les jours"
+    days % 7 == 0 && days == 7 -> "chaque semaine"
+    days % 7 == 0 -> "toutes les ${days / 7} semaines"
+    else -> "tous les $days jours"
+}
+
+/** Montant arrondi à l'euro supérieur. */
+fun euros(v: Double): String = "${kotlin.math.ceil(v - 0.001).toLong()} €"
