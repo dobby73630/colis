@@ -40,6 +40,7 @@ class FamilleApp : Application() {
         Store.remoteListeners += { before, after ->
             Notifs.notifyAssigned(this, before, after)
             Notifs.notifyItems(this, before, after)
+            Notifs.notifyShopping(this, before, after)
         }
         if (Store.lastNotified == 0L) Store.lastNotified = nowMs()
         if (Store.lastItemsNotified == 0L) Store.lastItemsNotified = nowMs()
@@ -66,6 +67,8 @@ object Notifs {
     const val CH_REMINDER = "rappels"
     const val CH_ASSIGNED = "attribues"
     const val CH_LISTS = "listes"
+    const val CH_SHOP = "courses"
+    private const val SESSION_GAP = 2 * 3600_000L
     private val fmt = DateTimeFormatter.ofPattern("EEE d MMM 'à' HH:mm", Locale.FRENCH)
     private val fmtDay = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
 
@@ -74,6 +77,7 @@ object Notifs {
         nm.createNotificationChannel(NotificationChannel(CH_REMINDER, "Rappels de rendez-vous", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_ASSIGNED, "Rendez-vous attribués", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_LISTS, "Listes : ajouts de l'autre personne", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_SHOP, "Courses en cours de l'autre personne", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun canNotify(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
@@ -116,7 +120,43 @@ object Notifs {
         if (maxT > since) Store.lastItemsNotified = maxT
     }
 
-    fun show(ctx: Context, id: Int, channel: String, title: String, text: String, tab: String = "agenda") {
+    /**
+     * L'autre personne coche des articles : une notification au début des
+     * courses, puis la même notification se met à jour sans resonner.
+     */
+    fun notifyShopping(ctx: Context, before: AppData, after: AppData) {
+        val me = Store.me
+        if (me.isBlank()) return
+        val prefs = ctx.getSharedPreferences("courses", Context.MODE_PRIVATE)
+        val since = prefs.getLong("since", 0L).let { if (it == 0L) nowMs().also { t -> prefs.edit().putLong("since", t).apply() } else it }
+        val ticks = after.items.filter { a ->
+            a.checked && a.checkU > since && a.modBy.isNotBlank() && a.modBy != me && a.modBy != "auto" &&
+                before.items.firstOrNull { it.id == a.id }?.let { b -> !b.checked || b.checkU != a.checkU } != false
+        }
+        if (ticks.isEmpty()) return
+        var maxT = since
+        for ((listId, its) in ticks.groupBy { it.listId }) {
+            val list = after.list(listId) ?: continue
+            val last = prefs.getLong("last_$listId", 0L)
+            val newest = its.maxOf { it.checkU }
+            val sessionStart = if (newest - last > SESSION_GAP) newest else prefs.getLong("start_$listId", newest)
+            val who = after.memberName(its.first().modBy)
+            val done = after.itemsOf(listId).filter { it.checked && it.checkU >= sessionStart }
+            val left = after.itemsOf(listId).count { !it.checked }
+            show(
+                ctx, ("shop$listId$sessionStart").hashCode(), CH_SHOP,
+                "$who fait les courses · ${list.name}",
+                "${done.size} coché${if (done.size > 1) "s" else ""}, $left restant${if (left > 1) "s" else ""} : " +
+                    done.sortedByDescending { it.checkU }.take(6).joinToString(", ") { it.name },
+                tab = "lists:$listId", silentUpdate = true,
+            )
+            prefs.edit().putLong("last_$listId", newest).putLong("start_$listId", sessionStart).apply()
+            if (newest > maxT) maxT = newest
+        }
+        prefs.edit().putLong("since", maxT).apply()
+    }
+
+    fun show(ctx: Context, id: Int, channel: String, title: String, text: String, tab: String = "agenda", silentUpdate: Boolean = false) {
         if (!canNotify(ctx)) return
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
@@ -124,6 +164,7 @@ object Notifs {
             .setContentText(text)
             .setAutoCancel(true)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOnlyAlertOnce(silentUpdate)
             .setContentIntent(openApp(ctx, tab, id))
             .setPriority(if (channel == CH_REMINDER) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
