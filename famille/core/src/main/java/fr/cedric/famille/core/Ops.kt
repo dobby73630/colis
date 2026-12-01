@@ -21,7 +21,10 @@ object Ops {
                 val step = it.recurDays.toLong()
                 var next = it.nextDue()
                 while (next + step <= day) next += step
-                it.copy(checked = false, checkedAt = 0, dormantUntil = 0, recurFrom = next,
+                // heure identique sur les deux téléphones (minuit du jour du retour) : un article
+                // coché ensuite, même hors réseau, reste coché après la synchro
+                val midnight = java.time.LocalDate.ofEpochDay(next).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                it.copy(checked = false, checkedAt = 0, checkU = midnight, dormantUntil = 0, recurFrom = next,
                     updatedAt = nowMs(), modBy = "auto")
             })
         }
@@ -51,7 +54,7 @@ object Ops {
             val existing = d.itemsOf(listId).firstOrNull { norm(it.name) == norm(name) }
             if (existing != null) {
                 return@update d.withItem(existing.id) {
-                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = unionStores(it.stores, stores),
+                    it.copy(checked = false, checkedAt = 0, checkU = nowMs(), qty = qty.ifBlank { it.qty }, stores = unionStores(it.stores, stores),
                         recurFrom = if (it.checked) today() else it.recurFrom)
                 }
             }
@@ -61,7 +64,7 @@ object Ops {
             }
             if (dormant != null) {
                 return@update d.withItem(dormant.id) {
-                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = stores,
+                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, checkU = nowMs(), qty = qty.ifBlank { it.qty }, stores = stores,
                         recurFrom = today())
                 }
             }
@@ -81,9 +84,10 @@ object Ops {
     }
 
     fun toggle(itemId: String) = Store.update { d ->
+        val now = nowMs()
         d.withItem(itemId) {
-            if (it.checked) it.copy(checked = false, checkedAt = 0)
-            else it.copy(checked = true, checkedAt = nowMs())
+            if (it.checked) it.copy(checked = false, checkedAt = 0, checkU = now)
+            else it.copy(checked = true, checkedAt = now, checkU = now)
         }
     }
 
@@ -92,7 +96,7 @@ object Ops {
         val day = today()
         d.copy(items = d.items.map {
             if (it.listId == listId && it.checked && it.isActive(day)) {
-                if (it.recurDays > 0) it.copy(checked = false, checkedAt = 0,
+                if (it.recurDays > 0) it.copy(checked = false, checkedAt = 0, checkU = nowMs(),
                     dormantUntil = it.nextDue(), updatedAt = nowMs(), modBy = Store.me)
                 else it.copy(deleted = true, updatedAt = nowMs(), modBy = Store.me)
             } else it
@@ -216,7 +220,7 @@ object Ops {
             val base = existing ?: Item(listId = listId, name = name, rayon = guessRayon(d, list, name), addedBy = Store.me)
             val item = base.copy(
                 recurDays = days, recurFrom = day, stores = stores, qty = qty.ifBlank { base.qty },
-                checked = false, checkedAt = 0, dormantUntil = if (now) 0 else day + days,
+                checked = false, checkedAt = 0, checkU = nowMs(), dormantUntil = if (now) 0 else day + days,
                 updatedAt = nowMs(), modBy = Store.me,
             )
             val items = if (existing != null) d.items.map { if (it.id == item.id) item else it } else d.items + item

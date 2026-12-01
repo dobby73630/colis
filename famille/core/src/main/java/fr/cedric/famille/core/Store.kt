@@ -131,11 +131,22 @@ object Store {
         tmp.renameTo(f)
     }
 
-    /** Modifie les données, enregistre et programme la synchro. */
+    /** Modifications locales pas encore envoyées (réseau absent, par exemple). */
+    private var dirty: Boolean
+        get() = prefs.getBoolean("dirty", false)
+        set(v) = prefs.edit().putBoolean("dirty", v).apply()
+    private var editCounter = 0L
+
+    /**
+     * Modifie les données : enregistré tout de suite sur l'appareil (aucune
+     * attente du réseau), puis envoyé à la prochaine synchro possible.
+     */
     fun update(f: (AppData) -> AppData) {
         synchronized(this) {
             _data.value = f(_data.value).canonical()
             saveLocal()
+            editCounter++
+            dirty = true
         }
         changeListeners.forEach { runCatching { it(_data.value) } }
         requestSync()
@@ -151,6 +162,7 @@ object Store {
         if (!connected) return@withContext false
         mutex.withLock {
             syncState.value = SyncState.SYNCING
+            val startCounter = editCounter
             try {
                 uploadPendingPhotos()
                 for (attempt in 0 until 5) {
@@ -177,6 +189,7 @@ object Store {
                     // conflit : l'autre appareil vient d'écrire, on recommence
                 }
                 Ops.applyRecurrence()
+                synchronized(this@Store) { if (editCounter == startCounter) dirty = false }
                 lastSync.value = nowMs()
                 prefs.edit().putLong("lastSync", lastSync.value).apply()
                 syncState.value = SyncState.IDLE
@@ -201,6 +214,8 @@ object Store {
         while (isActive) {
             if (!connected) { delay(5000); continue }
             try {
+                // modifications faites hors réseau : on les envoie dès que possible
+                if (dirty && !sync()) { delay(10_000); continue }
                 if (cursor == null) cursor = dropbox.latestCursor()
                 if (dropbox.longpoll(cursor)) {
                     cursor = null

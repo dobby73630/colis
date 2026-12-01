@@ -82,7 +82,8 @@ fun SyncLine() {
     val (txt, col) = when (st) {
         SyncState.OFF -> "Dropbox non connecté — voir Réglages" to MaterialTheme.colorScheme.error
         SyncState.SYNCING -> "Synchronisation…" to MaterialTheme.colorScheme.onSurfaceVariant
-        SyncState.ERROR -> "Synchro en échec : $msg" to MaterialTheme.colorScheme.error
+        SyncState.ERROR -> (if (msg.contains("Session Dropbox")) "Dropbox : $msg"
+            else "Hors réseau · tout est enregistré, envoi automatique au retour du réseau") to MaterialTheme.colorScheme.error
         SyncState.IDLE -> "Synchronisé avec Dropbox" to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

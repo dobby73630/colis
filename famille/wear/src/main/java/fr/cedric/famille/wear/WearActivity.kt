@@ -153,7 +153,7 @@ private fun ListsScreen(onOpen: (String) -> Unit) {
                 Text(
                     when (st) {
                         SyncState.SYNCING -> "Synchronisation…"
-                        SyncState.ERROR -> "Hors connexion"
+                        SyncState.ERROR -> "Hors réseau · coches gardées"
                         SyncState.IDLE -> "Synchronisé"
                         SyncState.OFF -> ""
                     },

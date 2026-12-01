@@ -112,6 +112,7 @@ data class Item(
     val stores: List<String> = emptyList(), // magasins de la liste où l'acheter ; vide = tous
     val checked: Boolean = false,
     val checkedAt: Long = 0,
+    val checkU: Long = 0,            // heure précise (ms) du dernier cochage / décochage
     val recurDays: Int = 0,          // période en jours ; 0 = pas récurrent
     val recurFrom: Long = today(),   // jour (epochDay) de départ du cycle : inscription sur la liste
     val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent nettoyé
@@ -133,7 +134,7 @@ data class Item(
     fun toJson() = JSONObject()
         .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
         .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
-        .put("chk", checked).put("chkAt", checkedAt)
+        .put("chk", checked).put("chkAt", checkedAt).put("chkU", checkU)
         .put("recd", recurDays).put("rec", recurDays / 7).put("rf", recurFrom).put("dorm", dormantUntil)
         .put("by", addedBy).put("mby", modBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
 
@@ -149,6 +150,7 @@ data class Item(
             stores = o.optJSONArray("st").strings(),
             checked = o.optBoolean("chk"),
             checkedAt = o.optLong("chkAt"),
+            checkU = o.optLong("chkU", o.optLong("chkAt")),
             recurDays = if (o.has("recd")) o.optInt("recd") else o.optInt("rec") * 7,
             recurFrom = o.optLong("rf", 0).takeIf { it > 0 }
                 ?: java.time.Instant.ofEpochMilli(o.optLong("c")).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay(),
@@ -356,10 +358,32 @@ fun merge(a: AppData, b: AppData): AppData {
     return AppData(
         members = m(a.members, b.members, { it.id }, { it.updatedAt }, { false }),
         lists = m(a.lists, b.lists, { it.id }, { it.updatedAt }, { it.deleted }),
-        items = m(a.items, b.items, { it.id }, { it.updatedAt }, { it.deleted }),
+        items = mergeItems(a.items, b.items, limit),
         hist = hist.values.toList(),
         events = m(a.events, b.events, { it.id }, { it.updatedAt }, { it.deleted }),
     ).canonical()
+}
+
+/**
+ * Articles : la version la plus récente l'emporte, mais l'état coché suit
+ * toujours le geste le plus récent (à la milliseconde), même si l'autre
+ * téléphone a modifié autre chose sur l'article entre-temps. Un article coché
+ * hors réseau reste donc coché après la synchro.
+ */
+private fun mergeItems(x: List<Item>, y: List<Item>, limit: Long): List<Item> {
+    val map = LinkedHashMap<String, Item>()
+    for (e in x + y) {
+        val cur = map[e.id]
+        map[e.id] = when {
+            cur == null -> e
+            else -> {
+                val base = if (e.updatedAt > cur.updatedAt) e else cur
+                val chk = if (e.checkU > cur.checkU) e else if (cur.checkU > e.checkU) cur else base
+                base.copy(checked = chk.checked, checkedAt = chk.checkedAt, checkU = chk.checkU)
+            }
+        }
+    }
+    return map.values.filter { !(it.deleted && it.updatedAt < limit) }
 }
 
 // ------------------------------------------------------------ JSON utils
