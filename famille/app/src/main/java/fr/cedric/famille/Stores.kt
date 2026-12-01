@@ -141,9 +141,9 @@ private fun PlacePicker(brand: String, onDismiss: () -> Unit, onPick: (Place) ->
                 val loc = Distances.location(ctx)
                 val r = withContext(Dispatchers.IO) { Distances.search(query, loc) }
                 results = r
-                msg = if (r.isEmpty()) "Aucun résultat. Essaie « $brand Chambéry » par exemple." else ""
+                msg = if (r.isEmpty()) "Aucun résultat. Essaie « $brand Chambéry », ou une adresse (rue, ville)." else ""
             } catch (e: Exception) {
-                msg = "Recherche impossible (réseau ?)"
+                msg = "Recherche impossible : ${e.message}"
             }
         }
     }
@@ -160,6 +160,16 @@ private fun PlacePicker(brand: String, onDismiss: () -> Unit, onPick: (Place) ->
                     IconButton(onClick = { run() }) { Icon(Icons.Default.Search, "Rechercher") }
                 }
                 if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val loc = Distances.location(ctx)
+                        if (loc == null) msg = "Position introuvable : active la localisation."
+                        else onPick(Place(brand, "$brand (ma position)", "", loc.latitude, loc.longitude))
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.LocationOn, null)
+                    Text(" Je suis dans ce magasin : utiliser ma position")
+                }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(results) { f ->
                         Column(
