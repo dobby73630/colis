@@ -188,10 +188,12 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
                             FilledTonalIconButton(onClick = { if (weeks < 26) weeks++ }) { Text("+", fontSize = 18.sp) }
                             Text(if (weeks > 1) " semaines" else " semaine")
                         }
-                        val next = if (item.dormantUntil > today()) LocalDate.ofEpochDay(item.dormantUntil) else null
+                        val fmt = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+                        val start = if (item.recurWeeks == 0 && item.recurFrom + 7L * weeks <= today()) today() else item.recurFrom
+                        val next = LocalDate.ofEpochDay(start + 7L * weeks)
                         Text(
-                            if (next != null) "Prochain retour : " + next.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH))
-                            else "Quand tu nettoies la liste, il revient tout seul $weeks semaine${if (weeks > 1) "s" else ""} après.",
+                            "Compté depuis son inscription sur la liste (" + LocalDate.ofEpochDay(start).format(fmt) + "). " +
+                                "Il revient non coché le " + next.format(fmt) + ", même si tu n'as pas nettoyé la liste.",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

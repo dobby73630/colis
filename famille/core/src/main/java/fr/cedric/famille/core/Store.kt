@@ -69,6 +69,10 @@ object Store {
         get() = prefs.getLong("lastNotified", 0)
         set(v) = prefs.edit().putLong("lastNotified", v).apply()
 
+    var lastItemsNotified: Long
+        get() = prefs.getLong("lastItemsNotified", 0)
+        set(v) = prefs.edit().putLong("lastItemsNotified", v).apply()
+
     val connected get() = dropbox.connected
 
     @Synchronized
@@ -86,6 +90,7 @@ object Store {
             runCatching { AppData.parse(f.readText()).canonical() }.getOrElse { AppData.initial() }
         } else AppData.initial().canonical()
         migrateRayons()
+        Ops.applyRecurrence()
         syncState.value = if (connected) SyncState.IDLE else SyncState.OFF
         scope.launch {
             for (r in syncRequests) {
@@ -171,6 +176,7 @@ object Store {
                     if (rev != null) break
                     // conflit : l'autre appareil vient d'écrire, on recommence
                 }
+                Ops.applyRecurrence()
                 lastSync.value = nowMs()
                 prefs.edit().putLong("lastSync", lastSync.value).apply()
                 syncState.value = SyncState.IDLE
@@ -189,6 +195,7 @@ object Store {
      * en quelques secondes quand l'autre appareil a modifié le fichier.
      */
     fun startLive(): Job = scope.launch {
+        Ops.applyRecurrence()
         sync()
         var cursor: String? = null
         while (isActive) {

@@ -37,8 +37,12 @@ class FamilleApp : Application() {
         Notifs.createChannels(this)
         Store.init(this)
         Store.changeListeners += { Reminders.reschedule(this, it) }
-        Store.remoteListeners += { before, after -> Notifs.notifyAssigned(this, before, after) }
+        Store.remoteListeners += { before, after ->
+            Notifs.notifyAssigned(this, before, after)
+            Notifs.notifyItems(this, before, after)
+        }
         if (Store.lastNotified == 0L) Store.lastNotified = nowMs()
+        if (Store.lastItemsNotified == 0L) Store.lastItemsNotified = nowMs()
         val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.KEEP, req)
@@ -61,6 +65,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 object Notifs {
     const val CH_REMINDER = "rappels"
     const val CH_ASSIGNED = "attribues"
+    const val CH_LISTS = "listes"
     private val fmt = DateTimeFormatter.ofPattern("EEE d MMM 'à' HH:mm", Locale.FRENCH)
     private val fmtDay = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
 
@@ -68,24 +73,58 @@ object Notifs {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_REMINDER, "Rappels de rendez-vous", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_ASSIGNED, "Rendez-vous attribués", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_LISTS, "Listes : ajouts de l'autre personne", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun canNotify(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun openApp(ctx: Context) = PendingIntent.getActivity(
-        ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "agenda"),
+    private fun openApp(ctx: Context, tab: String, code: Int) = PendingIntent.getActivity(
+        ctx, code, Intent(ctx, MainActivity::class.java).putExtra("tab", tab)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun show(ctx: Context, id: Int, channel: String, title: String, text: String) {
+    /** Prévient quand l'autre personne ajoute (ou remet) des articles ou crée une liste. */
+    fun notifyItems(ctx: Context, before: AppData, after: AppData) {
+        val me = Store.me
+        if (me.isBlank()) return
+        val since = Store.lastItemsNotified
+        var maxT = since
+        val byList = LinkedHashMap<String, MutableList<fr.cedric.famille.core.Item>>()
+        for (a in after.items) {
+            if (a.updatedAt <= since || a.modBy.isBlank() || a.modBy == me || a.modBy == "auto") continue
+            if (!a.isActive() || a.checked) continue
+            val b = before.items.firstOrNull { it.id == a.id }
+            if (b != null && b.isActive() && !b.checked && b.listId == a.listId) continue // déjà sur la liste
+            byList.getOrPut(a.listId) { mutableListOf() } += a
+            if (a.updatedAt > maxT) maxT = a.updatedAt
+        }
+        for ((listId, its) in byList) {
+            val list = after.list(listId) ?: continue
+            val who = after.memberName(its.first().modBy)
+            val n = its.size
+            show(ctx, ("list" + listId).hashCode(), CH_LISTS,
+                "$who a ajouté $n article${if (n > 1) "s" else ""} · ${list.name}",
+                its.joinToString(", ") { it.name }, tab = "lists:$listId")
+        }
+        for (l in after.lists) {
+            if (l.deleted || l.updatedAt <= since || before.lists.any { it.id == l.id }) continue
+            show(ctx, ("newlist" + l.id).hashCode(), CH_LISTS, "Nouvelle liste : ${l.name}", "Créée sur l'autre téléphone", tab = "lists:${l.id}")
+            if (l.updatedAt > maxT) maxT = l.updatedAt
+        }
+        if (maxT > since) Store.lastItemsNotified = maxT
+    }
+
+    fun show(ctx: Context, id: Int, channel: String, title: String, text: String, tab: String = "agenda") {
         if (!canNotify(ctx)) return
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
-            .setContentIntent(openApp(ctx))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(ctx, tab, id))
             .setPriority(if (channel == CH_REMINDER) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {}

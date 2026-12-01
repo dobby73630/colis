@@ -4,7 +4,28 @@ package fr.cedric.famille.core
 object Ops {
 
     private fun AppData.withItem(id: String, f: (Item) -> Item) =
-        copy(items = items.map { if (it.id == id) f(it).copy(updatedAt = nowMs()) else it })
+        copy(items = items.map { if (it.id == id) f(it).copy(updatedAt = nowMs(), modBy = Store.me) else it })
+
+    /**
+     * Récurrence : X semaines après l'inscription sur la liste, l'article
+     * revient non coché (qu'il ait été coché, nettoyé ou non), et un nouveau
+     * cycle commence. Appelé à l'ouverture et à chaque synchro.
+     */
+    fun applyRecurrence() {
+        val day = today()
+        fun due(it: Item) = !it.deleted && it.recurWeeks > 0 && it.nextDue() <= day
+        if (Store.data.value.items.none { due(it) }) return
+        Store.update { d ->
+            d.copy(items = d.items.map {
+                if (!due(it)) return@map it
+                val step = 7L * it.recurWeeks
+                var next = it.nextDue()
+                while (next + step <= day) next += step
+                it.copy(checked = false, checkedAt = 0, dormantUntil = 0, recurFrom = next,
+                    updatedAt = nowMs(), modBy = "auto")
+            })
+        }
+    }
 
     /** Rayon le plus probable pour un article dans une liste. */
     fun guessRayon(d: AppData, list: ShopList, name: String): String {
@@ -30,7 +51,8 @@ object Ops {
             val existing = d.itemsOf(listId).firstOrNull { norm(it.name) == norm(name) }
             if (existing != null) {
                 return@update d.withItem(existing.id) {
-                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = unionStores(it.stores, stores))
+                    it.copy(checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = unionStores(it.stores, stores),
+                        recurFrom = if (it.checked) today() else it.recurFrom)
                 }
             }
             // ancien article récurrent en sommeil : on le réveille
@@ -39,11 +61,12 @@ object Ops {
             }
             if (dormant != null) {
                 return@update d.withItem(dormant.id) {
-                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = stores)
+                    it.copy(dormantUntil = 0, checked = false, checkedAt = 0, qty = qty.ifBlank { it.qty }, stores = stores,
+                        recurFrom = today())
                 }
             }
             val rayon = guessRayon(d, list, name)
-            val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, stores = stores, addedBy = Store.me)
+            val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, stores = stores, addedBy = Store.me, modBy = Store.me)
             d.copy(items = d.items + item, hist = touchHist(d.hist, listId, name, rayon))
         }
     }
@@ -68,8 +91,8 @@ object Ops {
         d.copy(items = d.items.map {
             if (it.listId == listId && it.checked && it.isActive(day)) {
                 if (it.recurWeeks > 0) it.copy(checked = false, checkedAt = 0,
-                    dormantUntil = day + 7L * it.recurWeeks, updatedAt = nowMs())
-                else it.copy(deleted = true, updatedAt = nowMs())
+                    dormantUntil = it.nextDue(), updatedAt = nowMs(), modBy = Store.me)
+                else it.copy(deleted = true, updatedAt = nowMs(), modBy = Store.me)
             } else it
         })
     }
@@ -82,7 +105,14 @@ object Ops {
             if (cur != null) d.hist.map { if (it.key == key) it.copy(name = item.name, rayon = item.rayon) else it }
             else d.hist + Hist(item.listId, item.name, item.rayon, 1, nowMs())
         } else d.hist
-        d.copy(items = d.items.map { if (it.id == item.id) item.copy(updatedAt = nowMs()) else it }, hist = hist)
+        val old = d.items.firstOrNull { it.id == item.id }
+        var fixed = item
+        if (old != null && old.recurWeeks == 0 && item.recurWeeks > 0) {
+            // récurrence activée après coup : depuis l'inscription, ou aujourd'hui si c'est déjà dépassé
+            val start = old.recurFrom
+            fixed = item.copy(recurFrom = if (start + 7L * item.recurWeeks <= today()) today() else start)
+        }
+        d.copy(items = d.items.map { if (it.id == item.id) fixed.copy(updatedAt = nowMs(), modBy = Store.me) else it }, hist = hist)
     }
 
     fun deleteItem(itemId: String) = Store.update { d -> d.withItem(itemId) { it.copy(deleted = true) } }

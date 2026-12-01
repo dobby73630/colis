@@ -113,14 +113,19 @@ data class Item(
     val checked: Boolean = false,
     val checkedAt: Long = 0,
     val recurWeeks: Int = 0,         // 0 = pas récurrent
-    val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent
+    val recurFrom: Long = today(),   // jour (epochDay) de départ du cycle : inscription sur la liste
+    val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent nettoyé
     val addedBy: String = "",
+    val modBy: String = "",          // dernière personne qui l'a modifié ("auto" = récurrence)
     val createdAt: Long = nowMs(),
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
 ) {
     /** Visible dans la liste (pas supprimé, pas en attente de sa prochaine récurrence). */
     fun isActive(day: Long = today()) = !deleted && dormantUntil <= day
+
+    /** Prochain retour d'un article récurrent (jour epochDay). */
+    fun nextDue(): Long = recurFrom + 7L * recurWeeks
 
     /** Visible dans la sous-liste d'un magasin (null = vue « Tous »). */
     fun inStore(store: String?) = store == null || stores.isEmpty() || store in stores
@@ -129,8 +134,8 @@ data class Item(
         .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
         .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
         .put("chk", checked).put("chkAt", checkedAt)
-        .put("rec", recurWeeks).put("dorm", dormantUntil)
-        .put("by", addedBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
+        .put("rec", recurWeeks).put("rf", recurFrom).put("dorm", dormantUntil)
+        .put("by", addedBy).put("mby", modBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
 
     companion object {
         fun fromJson(o: JSONObject) = Item(
@@ -145,8 +150,11 @@ data class Item(
             checked = o.optBoolean("chk"),
             checkedAt = o.optLong("chkAt"),
             recurWeeks = o.optInt("rec"),
+            recurFrom = o.optLong("rf", 0).takeIf { it > 0 }
+                ?: java.time.Instant.ofEpochMilli(o.optLong("c")).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay(),
             dormantUntil = o.optLong("dorm"),
             addedBy = o.optString("by"),
+            modBy = o.optString("mby"),
             createdAt = o.optLong("c"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),

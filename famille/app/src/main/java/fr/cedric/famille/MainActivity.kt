@@ -34,12 +34,15 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var startTab = "lists"
+    private var startList: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this)
-        if (intent?.getStringExtra("tab") == "agenda") startTab = "agenda"
+        val t = intent?.getStringExtra("tab") ?: ""
+        if (t == "agenda") startTab = "agenda"
+        if (t.startsWith("lists:")) startList = t.removePrefix("lists:")
         // synchro en direct tant que l'appli est à l'écran
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -47,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 try { kotlinx.coroutines.awaitCancellation() } finally { job.cancel() }
             }
         }
-        setContent { FamilleTheme { Root(startTab) } }
+        setContent { FamilleTheme { Root(startTab, startList) } }
     }
 }
 
@@ -58,8 +61,8 @@ sealed interface Nav {
 }
 
 @Composable
-fun Root(startTab: String) {
-    var nav by remember { mutableStateOf<Nav>(Nav.Home) }
+fun Root(startTab: String, startList: String? = null) {
+    var nav by remember { mutableStateOf<Nav>(if (startList != null) Nav.ListN(startList) else Nav.Home) }
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var needSetup by remember { mutableStateOf(Store.me.isBlank()) }
 
