@@ -159,6 +159,19 @@ class Dropbox(var appKey: String, var refreshToken: String?) {
         )
     }
 
+    /** Fichiers d'un dossier de l'appli (chemins), triés par nom. */
+    fun listFolder(path: String): List<String> {
+        val r = http(
+            "https://api.dropboxapi.com/2/files/list_folder",
+            headers = mapOf("Authorization" to "Bearer ${token()}", "Content-Type" to "application/json"),
+            body = JSONObject().put("path", path).toString().toByteArray(),
+        )
+        if (r.code == 409) return emptyList()
+        if (r.code != 200) throw DropboxException("Lecture du dossier Dropbox impossible (${r.code})")
+        val arr = JSONObject(r.text).optJSONArray("entries") ?: return emptyList()
+        return (0 until arr.length()).map { arr.getJSONObject(it).optString("path_display") }.sorted()
+    }
+
     /** Curseur du dossier racine de l'appli, pour être prévenu des changements. */
     fun latestCursor(): String {
         val r = http(

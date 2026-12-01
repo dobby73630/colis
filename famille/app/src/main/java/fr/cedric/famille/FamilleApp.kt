@@ -37,6 +37,8 @@ class FamilleApp : Application() {
         Notifs.createChannels(this)
         Store.init(this)
         Store.changeListeners += { Reminders.reschedule(this, it) }
+        Store.changeListeners += { WearLink.pushData(this) }
+        WearLink.pushAll(this)
         Store.remoteListeners += { before, after ->
             Notifs.notifyAssigned(this, before, after)
             Notifs.notifyItems(this, before, after)

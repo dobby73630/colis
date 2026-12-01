@@ -44,6 +44,8 @@ object Store {
     val remoteListeners = mutableListOf<(AppData, AppData) -> Unit>()
     /** Appelé après chaque modification des données (locale ou distante). */
     val changeListeners = mutableListOf<(AppData) -> Unit>()
+    /** Appelé seulement après une modification faite sur cet appareil. */
+    val localListeners = mutableListOf<(AppData) -> Unit>()
 
     var dropbox = Dropbox("", null)
         private set
@@ -149,8 +151,32 @@ object Store {
             dirty = true
         }
         changeListeners.forEach { runCatching { it(_data.value) } }
+        localListeners.forEach { runCatching { it(_data.value) } }
         requestSync()
     }
+
+    /**
+     * Données reçues d'un autre appareil sans passer par Dropbox (montre <->
+     * téléphone en Bluetooth) : fusion comme une synchro.
+     */
+    fun mergeExternal(other: AppData) {
+        val before: AppData
+        val after: AppData
+        synchronized(this) {
+            before = _data.value
+            after = merge(before, other.canonical())
+            if (after == before) return
+            _data.value = after
+            saveLocal()
+            editCounter++
+            dirty = true
+        }
+        remoteListeners.forEach { runCatching { it(before, after) } }
+        changeListeners.forEach { runCatching { it(after) } }
+        requestSync()
+    }
+
+    fun json(): ByteArray = _data.value.toJson().toString().toByteArray()
 
     fun requestSync() {
         if (connected) syncRequests.trySend(Unit)
@@ -190,6 +216,7 @@ object Store {
                 }
                 Ops.applyRecurrence()
                 synchronized(this@Store) { if (editCounter == startCounter) dirty = false }
+                runCatching { dailyBackup() }
                 lastSync.value = nowMs()
                 prefs.edit().putLong("lastSync", lastSync.value).apply()
                 syncState.value = SyncState.IDLE
@@ -226,6 +253,34 @@ object Store {
                 delay(10_000)
             }
         }
+    }
+
+    // ------------------------------------------------------------ sauvegardes
+
+    private const val KEEP_BACKUPS = 30
+
+    /**
+     * Une fois par jour : copie complète (listes, articles, prix, agenda) dans
+     * Dropbox/Sauvegardes, plus un tableau des prix lisible dans Excel.
+     * Les 30 dernières sauvegardes sont gardées.
+     */
+    private fun dailyBackup() {
+        val day = java.time.LocalDate.now().toString()
+        if (prefs.getString("lastBackup", "") == day) return
+        val d = _data.value
+        dropbox.upload("/Sauvegardes/famille_$day.json", d.toJson().toString(1).toByteArray(), overwrite = true)
+        val csv = StringBuilder("\uFEFFListe;Produit;Rayon;Prix (€);Prix par magasin;Acheté (fois)\n")
+        for (h in d.products.sortedWith(compareBy({ d.list(it.listId)?.position ?: 99 }, { norm(it.name) }))) {
+            val l = d.list(h.listId)?.name ?: continue
+            csv.append(listOf(l, h.name, h.rayon,
+                if (h.hasPrice) String.format(java.util.Locale.FRENCH, "%.2f", h.price) else "",
+                h.storePrices.entries.joinToString(" / ") { (k, v) -> String.format(java.util.Locale.FRENCH, "%s %.2f", k, v) },
+                h.count.toString()).joinToString(";") { it.replace(";", ",") }).append("\n")
+        }
+        dropbox.upload("/Sauvegardes/prix.csv", csv.toString().toByteArray(), overwrite = true)
+        val old = dropbox.listFolder("/Sauvegardes").filter { it.substringAfterLast('/').startsWith("famille_") }
+        old.dropLast(KEEP_BACKUPS).forEach { runCatching { dropbox.delete(it) } }
+        prefs.edit().putString("lastBackup", day).apply()
     }
 
     // ------------------------------------------------------------ connexion

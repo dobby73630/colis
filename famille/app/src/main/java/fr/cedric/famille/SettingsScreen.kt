@@ -153,6 +153,7 @@ fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit) {
                 Button(enabled = shareIn.isNotBlank(), onClick = {
                     try {
                         Store.importShareCode(shareIn); connected = true; toast("Connecté")
+                        WearLink.pushAll(ctx)
                     } catch (e: Exception) { toast("Code invalide") }
                 }) { Text("Valider le code") }
 
@@ -187,7 +188,7 @@ fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit) {
 
         Section("Montre") {
             Text(
-                "L'appli montre se connecte toute seule à Dropbox (4G ou Wi-Fi) une fois la connexion envoyée depuis ce téléphone.",
+                "La montre reçoit automatiquement la connexion et les listes de ce téléphone (Bluetooth), et passe par Dropbox quand le téléphone n'est pas là (4G / Wi-Fi). Le bouton « Envoyer la connexion » ne sert qu'en dépannage.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

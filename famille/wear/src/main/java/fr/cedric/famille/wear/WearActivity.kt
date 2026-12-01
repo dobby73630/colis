@@ -66,7 +66,8 @@ class WearActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
-        lifecycleScope.launch { fetchAuth(this@WearActivity) }
+        WatchLink.attach(this)
+        lifecycleScope.launch { fetchAuth(this@WearActivity); WatchLink.fetchData(this@WearActivity) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val job = Store.startLive()
@@ -139,7 +140,7 @@ private fun ListsScreen(onOpen: (String) -> Unit) {
             if (st == SyncState.OFF) {
                 item {
                     Text(
-                        "Sur le téléphone : Réglages › Envoyer la connexion à la montre",
+                        "Ouvre l'appli Famille sur le téléphone : la connexion arrive toute seule.",
                         textAlign = TextAlign.Center, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
