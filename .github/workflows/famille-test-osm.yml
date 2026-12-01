@@ -1,0 +1,17 @@
+name: Famille test OSM
+on:
+  push:
+    paths: ['.github/workflows/famille-test-osm.yml']
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for B in "Satoriz|Biocoop|Biofrais" "Picard" "Leclerc|Carrefour"; do
+            Q="[out:json][timeout:25];(nwr[\"shop\"][\"name\"~\"$B\",i](around:40000,45.66,5.92);nwr[\"shop\"][\"brand\"~\"$B\",i](around:40000,45.66,5.92););out center 80;"
+            echo "== $B"
+            curl -s -m 40 -A "FamilleApp/1.0 (Android)" --data-urlencode "data=$Q" https://overpass-api.de/api/interpreter -o r.json -w "http %{http_code}\n"
+            python3 -c "import json;d=json.load(open('r.json'));print(len(d['elements']));[print(e.get('tags',{}).get('name'),'|',e.get('tags',{}).get('brand'),'|',e.get('tags',{}).get('shop')) for e in d['elements'][:40]]" || head -c 400 r.json
+          done
+          curl -s -m 20 "https://router.project-osrm.org/route/v1/driving/5.92,45.66;5.91,45.57?overview=false" | head -c 300; echo
+          curl -s -m 20 -A "FamilleApp/1.0" "https://nominatim.openstreetmap.org/search?q=Satoriz+Chambery&format=json&limit=3" | head -c 600; echo
