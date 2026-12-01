@@ -274,12 +274,12 @@ data class AppData(
                 members = listOf(Member("u1", "Cédric", t), Member("u2", "Partenaire", t)),
                 lists = listOf(
                     ShopList("bio", "Bio", ListType.BIO, listOf("Satoriz", "Biocoop", "Biofrais"),
-                        Catalog.defaultRayons(ListType.BIO), 0, 0, t),
+                        Catalog.defaultRayons(ListType.BIO), color = 0, position = 0, updatedAt = t),
                     ShopList("picard", "Picard", ListType.PICARD, listOf("Picard"),
-                        Catalog.defaultRayons(ListType.PICARD), 1, 1, t),
+                        Catalog.defaultRayons(ListType.PICARD), color = 1, position = 1, updatedAt = t),
                     ShopList("super", "Supermarché", ListType.SUPER, listOf("Leclerc", "Carrefour"),
-                        Catalog.defaultRayons(ListType.SUPER), 2, 2, t),
-                    ShopList("todo", "Choses à faire", ListType.TODO, emptyList(), emptyList(), 3, 3, t),
+                        Catalog.defaultRayons(ListType.SUPER), color = 2, position = 2, updatedAt = t),
+                    ShopList("todo", "Choses à faire", ListType.TODO, color = 3, position = 3, updatedAt = t),
                 ),
             )
         }
