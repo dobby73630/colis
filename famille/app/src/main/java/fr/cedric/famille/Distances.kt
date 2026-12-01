@@ -65,7 +65,33 @@ object Distances {
     private val cooldown = HashMap<String, Long>()
 
     private const val UA = "FamilleApp/1.0 (Android; appli familiale de listes de courses)"
-    private val BAD_TYPES = setOf("convenience", "fuel", "outpost", "car_repair", "parking", "vending_machine", "atm")
+    private val BAD_TYPES = setOf("fuel", "car_repair", "parking", "vending_machine", "atm", "charging_station", "car_wash")
+
+    /** Formats de magasin reconnus dans les noms (Carrefour City, Leclerc Drive…). */
+    val FORMATS = listOf("Principal", "Market", "City", "Express", "Contact", "Proxi", "Bio", "Drive")
+    private val FORMAT_WORDS = FORMATS.drop(1).map { norm(it) }
+
+    fun formatOf(f: Found, brand: String): String {
+        val n = norm(f.name)
+        if (n.contains("drive") || f.type == "outpost") return "Drive"
+        val after = n.substringAfter(norm(brand), "").trim()
+        val word = FORMAT_WORDS.firstOrNull { w -> after.split(" ", "-").any { it == w } || n.contains(" $w") }
+        return word?.let { w -> FORMATS.first { norm(it) == w } } ?: "Principal"
+    }
+
+    /** « Leclerc Drive » -> (Leclerc, Drive) ; « Carrefour » -> (Carrefour, null). */
+    fun splitStore(store: String): Pair<String, String?> {
+        val words = store.trim().split(" ")
+        val last = norm(words.last())
+        if (words.size >= 2 && last in FORMAT_WORDS) return words.dropLast(1).joinToString(" ") to FORMATS.first { norm(it) == last }
+        return store.trim() to null
+    }
+
+    /** Formats retenus pour une enseigne d'une liste (par défaut : tous sauf Drive). */
+    fun allowedFormats(l: ShopList, store: String): Set<String> {
+        splitStore(store).second?.let { return setOf(it) }
+        return l.formats[store]?.toSet()?.takeIf { it.isNotEmpty() } ?: (FORMATS.toSet() - "Drive")
+    }
 
     fun init(ctx: Context) {
         if (!::prefs.isInitialized) prefs = ctx.applicationContext.getSharedPreferences("distances", Context.MODE_PRIVATE)
@@ -182,7 +208,7 @@ object Distances {
 
     /** Magasins d'une enseigne autour de la position (gardés 14 jours tant qu'on reste à moins de 5 km). */
     private fun brandShops(brand: String, loc: Location): List<Found> {
-        val key = "brand_" + norm(brand)
+        val key = "brand2_" + norm(brand)
         prefs.getString(key, null)?.let { s ->
             val o = JSONObject(s)
             val center = Location("").apply { latitude = o.getDouble("lat"); longitude = o.getDouble("lon") }
@@ -192,15 +218,16 @@ object Distances {
             }
         }
         val nb = norm(brand)
-        var shops = emptyList<Found>()
+        val all = LinkedHashMap<String, Found>()
         var lastErr: Exception? = null
         val sources = listOf<() -> List<Found>>({ nominatim(brand, loc, true) }, { photon(brand, loc) })
         for (src in sources) {
             try {
-                shops = src().filter { norm(it.name).contains(nb) && it.km < 50 }
-                if (shops.isNotEmpty()) break
+                src().filter { norm(it.name).contains(nb) && it.km < 50 && it.type !in BAD_TYPES }
+                    .forEach { f -> all.putIfAbsent(String.format(Locale.US, "%.3f,%.3f", f.lat, f.lon), f) }
             } catch (e: Exception) { lastErr = e }
         }
+        val shops = all.values.toList()
         if (shops.isEmpty() && lastErr != null) throw lastErr
         prefs.edit().putString(key, JSONObject().put("lat", loc.latitude).put("lon", loc.longitude).put("at", nowMs())
             .put("shops", JSONArray(shops.map { it.toJson() })).toString()).apply()
@@ -251,9 +278,9 @@ object Distances {
                         if (pin != null) {
                             out += toDist(loc, brand, pin.name, pin.address, pin.lat, pin.lon, true)
                         } else {
-                            val shops = brandShops(brand, loc)
-                            val good = shops.filter { it.type !in BAD_TYPES && !norm(it.name).contains("drive") }
-                            val best = good.ifEmpty { shops }.minByOrNull { it.km }
+                            val base = splitStore(brand).first
+                            val allowed = allowedFormats(l, brand)
+                            val best = brandShops(base, loc).filter { formatOf(it, base) in allowed }.minByOrNull { it.km }
                             if (best != null) out += toDist(loc, brand, best.name, best.address, best.lat, best.lon, false)
                         }
                     } catch (e: Exception) {

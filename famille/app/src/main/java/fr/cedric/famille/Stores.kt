@@ -3,6 +3,8 @@ package fr.cedric.famille
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +18,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,10 +54,12 @@ import java.util.Locale
  * Magasins d'une liste : chaque enseigne est soit « la plus proche de ma
  * position », soit épinglée sur un magasin précis (adresse).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StoresDialog(list: ShopList, onDismiss: () -> Unit) {
     val stores = remember { mutableStateListOf<String>().apply { addAll(list.stores) } }
     val places = remember { mutableStateListOf<Place>().apply { addAll(list.places) } }
+    var formats by remember { mutableStateOf(list.formats) }
     var newStore by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<String?>(null) }
 
@@ -66,7 +71,8 @@ fun StoresDialog(list: ShopList, onDismiss: () -> Unit) {
                 item {
                     Text(
                         "Sans adresse choisie, l'appli prend le magasin de l'enseigne le plus proche de toi. " +
-                            if (stores.size >= 2) "Chaque magasin a sa sous-liste dans « ${list.name} »." else "",
+                            (if (stores.size >= 2) "Chaque enseigne a sa sous-liste dans « ${list.name} ». " else "") +
+                            "Pour une sous-liste dédiée à un format, ajoute par exemple « Leclerc Drive » ou « Carrefour City ».",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -83,6 +89,19 @@ fun StoresDialog(list: ShopList, onDismiss: () -> Unit) {
                             }
                             IconButton(onClick = { stores.remove(st); places.removeAll { it.brand == st } }) {
                                 Icon(Icons.Default.Close, "Retirer $st")
+                            }
+                        }
+                        if (pin == null && Distances.splitStore(st).second == null) {
+                            val sel = formats[st].orEmpty()
+                            Text("Formats pris en compte", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(sel.isEmpty(), { formats = formats - st }, label = { Text("Tous sauf drive") })
+                                Distances.FORMATS.forEach { f ->
+                                    FilterChip(f in sel, {
+                                        val n = if (f in sel) sel - f else sel + f
+                                        formats = if (n.isEmpty()) formats - st else formats + (st to n)
+                                    }, label = { Text(if (f == "Principal") "Hyper / Super" else f) })
+                                }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,7 +128,8 @@ fun StoresDialog(list: ShopList, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Button(onClick = {
-                Ops.saveList(list.copy(stores = stores.toList(), places = places.filter { it.brand in stores }))
+                Ops.saveList(list.copy(stores = stores.toList(), places = places.filter { it.brand in stores },
+                    formats = formats.filterKeys { it in stores }))
                 onDismiss()
             }) { Text("Enregistrer") }
         },

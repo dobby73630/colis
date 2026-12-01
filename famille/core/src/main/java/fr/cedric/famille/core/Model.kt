@@ -66,18 +66,21 @@ data class ShopList(
     val stores: List<String> = emptyList(),   // enseignes pour la distance
     val rayons: List<String> = emptyList(),   // ordre des rayons dans le magasin
     val places: List<Place> = emptyList(),    // magasins précis épinglés (sinon le plus proche)
+    val formats: Map<String, List<String>> = emptyMap(), // enseigne -> formats retenus (vide = tous sauf drive)
     val color: Int = 0,                       // index de couleur
     val position: Int = 0,
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
+    val extra: String = "",
 ) {
     val isTodo get() = type == ListType.TODO
     /** Plusieurs magasins dans la même liste (ex. Bio : Satoriz, Biocoop, Biofrais). */
     val hasSubStores get() = stores.size >= 2
     fun place(brand: String) = places.firstOrNull { it.brand == brand }
 
-    fun toJson() = JSONObject()
+    fun toJson() = ext(extra)
         .put("id", id).put("name", name).put("type", type)
+        .put("fmt", JSONObject().also { j -> formats.forEach { (k, v) -> j.put(k, JSONArray(v)) } })
         .put("stores", JSONArray(stores)).put("rayons", JSONArray(rayons))
         .put("places", JSONArray(places.map { it.toJson() }))
         .put("color", color).put("pos", position)
@@ -91,10 +94,12 @@ data class ShopList(
             stores = o.optJSONArray("stores").strings(),
             rayons = o.optJSONArray("rayons").strings(),
             places = o.optJSONArray("places").objs().map(Place::fromJson),
+            formats = o.optJSONObject("fmt")?.let { j -> j.keys().asSequence().associateWith { j.optJSONArray(it).strings() } } ?: emptyMap(),
             color = o.optInt("color"),
             position = o.optInt("pos"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),
+            extra = unknown(o, setOf("id", "name", "type", "stores", "rayons", "places", "fmt", "color", "pos", "u", "del")),
         )
     }
 }
@@ -121,6 +126,7 @@ data class Item(
     val createdAt: Long = nowMs(),
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
+    val extra: String = "",
 ) {
     /** Visible dans la liste (pas supprimé, pas en attente de sa prochaine récurrence). */
     fun isActive(day: Long = today()) = !deleted && dormantUntil <= day
@@ -131,7 +137,7 @@ data class Item(
     /** Visible dans la sous-liste d'un magasin (null = vue « Tous »). */
     fun inStore(store: String?) = store == null || stores.isEmpty() || store in stores
 
-    fun toJson() = JSONObject()
+    fun toJson() = ext(extra)
         .put("id", id).put("list", listId).put("name", name).put("rayon", rayon)
         .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
         .put("chk", checked).put("chkAt", checkedAt).put("chkU", checkU)
@@ -160,6 +166,8 @@ data class Item(
             createdAt = o.optLong("c"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),
+            extra = unknown(o, setOf("id", "list", "name", "rayon", "qty", "note", "photo", "st", "chk", "chkAt", "chkU",
+                "recd", "rec", "rf", "dorm", "by", "mby", "c", "u", "del")),
         )
     }
 }
@@ -180,11 +188,12 @@ data class Hist(
     val deleted: Boolean = false,
     val storePrices: Map<String, Double> = emptyMap(), // prix par magasin (sous-listes)
     val aliases: List<String> = emptyList(),           // libellés des tickets de caisse (normalisés)
+    val extra: String = "",
 ) {
     val key get() = listId + "|" + norm(name)
     val hasPrice get() = price >= 0
 
-    fun toJson() = JSONObject().put("list", listId).put("name", name)
+    fun toJson() = ext(extra).put("list", listId).put("name", name)
         .put("rayon", rayon).put("n", count).put("t", lastUsed)
         .put("p", price).put("pt", priceAt).put("e", editedAt).put("del", deleted)
         .put("sp", JSONObject(storePrices as Map<*, *>)).put("al", JSONArray(aliases))
@@ -196,6 +205,7 @@ data class Hist(
             o.optDouble("p", -1.0), o.optLong("pt"), o.optLong("e"), o.optBoolean("del"),
             storePrices = o.optJSONObject("sp")?.let { j -> j.keys().asSequence().associateWith { j.optDouble(it) } } ?: emptyMap(),
             aliases = o.optJSONArray("al").strings(),
+            extra = unknown(o, setOf("list", "name", "rayon", "n", "t", "p", "pt", "e", "del", "sp", "al")),
         )
     }
 }
@@ -224,10 +234,11 @@ data class Event(
     val modifiedBy: String = "",
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
+    val extra: String = "",
 ) {
     fun concerns(me: String) = assignee == "both" || assignee == me
 
-    fun toJson() = JSONObject()
+    fun toJson() = ext(extra)
         .put("id", id).put("title", title).put("start", start).put("allDay", allDay)
         .put("dur", durationMin).put("who", assignee).put("recur", recur)
         .put("rem", JSONArray(reminders)).put("note", note).put("color", color)
@@ -250,6 +261,8 @@ data class Event(
             modifiedBy = o.optString("mby"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),
+            extra = unknown(o, setOf("id", "title", "start", "allDay", "dur", "who", "recur", "rem", "note", "color",
+                "cby", "mby", "u", "del")),
         )
     }
 }
@@ -387,6 +400,20 @@ private fun mergeItems(x: List<Item>, y: List<Item>, limit: Long): List<Item> {
 }
 
 // ------------------------------------------------------------ JSON utils
+
+/**
+ * Champs inconnus d'une version plus récente de l'appli : conservés tels quels,
+ * pour qu'un appareil pas encore mis à jour (la montre…) ne les efface pas.
+ */
+fun unknown(o: JSONObject, known: Set<String>): String {
+    val keys = o.keys().asSequence().filter { it !in known }.sorted().toList()
+    if (keys.isEmpty()) return ""
+    val j = JSONObject()
+    keys.forEach { j.put(it, o.get(it)) }
+    return j.toString()
+}
+
+fun ext(extra: String): JSONObject = if (extra.isBlank()) JSONObject() else runCatching { JSONObject(extra) }.getOrElse { JSONObject() }
 
 fun JSONArray?.strings(): List<String> =
     if (this == null) emptyList() else (0 until length()).map { optString(it) }
