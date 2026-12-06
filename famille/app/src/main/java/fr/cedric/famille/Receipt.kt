@@ -76,7 +76,9 @@ import java.util.Locale
 data class ReceiptLine(val label: String, val price: Double, val product: String?, val known: Boolean, val keep: Boolean)
 
 object ReceiptParser {
-    private val PRICE = Regex("(-?\\d{1,4}[.,]\\d{2})\\s*(?:€|EUR|E)?\\s*[A-Z*]{0,2}\\s*$")
+    // prix en fin de ligne, éventuellement suivi de €, EUR et d'un code TVA (A, B, 1, 2, *…)
+    private val PRICE = Regex("(-?\\d{1,4}\\s?[.,]\\s?\\d{2})\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
+    private val ONLY_PRICE = Regex("^\\s*-?\\d{1,4}\\s?[.,]\\s?\\d{2}\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
     private val QTY = Regex("^(\\d{1,3})\\s*[xX*]\\s*(\\d{1,4}[.,]\\d{2})")
     private val SKIP = listOf(
         "total", "tva", "carte", "cb ", "c.b", "espece", "rendu", "monnaie", "a payer", "montant", "ticket",
@@ -84,10 +86,27 @@ object ReceiptParser {
         "net ", "remise", "reduction", "bon ", "caisse", "merci", "siret", "tel ", "date", "heure", "vendeur",
     )
 
-    private fun num(s: String) = s.replace(",", ".").toDouble()
+    private fun num(s: String) = s.replace(" ", "").replace(",", ".").toDouble()
+
+    /**
+     * Ticket un peu penché : le libellé et le prix peuvent tomber sur deux
+     * rangées différentes. Une rangée qui n'est qu'un prix est recollée au
+     * libellé sans prix juste au-dessus.
+     */
+    private fun glue(rows: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        for (r in rows) {
+            val prev = out.lastOrNull()
+            if (prev != null && ONLY_PRICE.matches(r) && PRICE.find(prev) == null && prev.count { it.isLetter() } >= 3) {
+                out[out.size - 1] = "$prev ${r.trim()}"
+            } else out += r
+        }
+        return out
+    }
 
     /** Lignes de texte (déjà regroupées par rangée) -> articles avec prix. */
-    fun parse(rows: List<String>): List<Pair<String, Double>> {
+    fun parse(rowsIn: List<String>): List<Pair<String, Double>> {
+        val rows = glue(rowsIn)
         val out = mutableListOf<Pair<String, Double>>()
         for (raw in rows) {
             val row = raw.trim()
@@ -165,7 +184,7 @@ private suspend fun ocrRows(bmp: Bitmap): List<String> {
     val rows = mutableListOf<MutableList<L>>()
     for (l in lines) {
         val last = rows.lastOrNull()
-        if (last != null && kotlin.math.abs(last.map { it.cy }.average() - l.cy) < l.h * 0.6) last += l else rows += mutableListOf(l)
+        if (last != null && kotlin.math.abs(last.map { it.cy }.average() - l.cy) < l.h * 0.75) last += l else rows += mutableListOf(l)
     }
     rec.close()
     return rows.map { r -> r.sortedBy { it.x }.joinToString(" ") { it.t } }
@@ -185,6 +204,8 @@ fun ReceiptScreen(modifier: Modifier) {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Int?>(null) }
+    var raw by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showRaw by remember { mutableStateOf(false) }
     val list = d.list(listId)
     if (list != null && list.stores.size == 1) store = list.stores.first()
 
@@ -192,7 +213,9 @@ fun ReceiptScreen(modifier: Modifier) {
         busy = true; msg = ""; lines.clear()
         scope.launch {
             try {
-                val rows = withContext(Dispatchers.Default) { decode(ctx, uri) }.let { ocrRows(it) }
+                val bmp = withContext(Dispatchers.Default) { decode(ctx, uri) }
+                val rows = kotlinx.coroutines.withTimeout(60_000) { ocrRows(bmp) }
+                raw = rows
                 val parsed = ReceiptParser.parse(rows)
                 val dd = Store.data.value
                 val prods = dd.products.filter { it.listId == listId }
@@ -201,8 +224,11 @@ fun ReceiptScreen(modifier: Modifier) {
                     val m = ReceiptParser.match(label, prods, cat)
                     lines += ReceiptLine(label, price, m?.first, m?.second == true, keep = m != null)
                 }
-                msg = if (parsed.isEmpty()) "Aucune ligne de prix trouvée. Reprends la photo bien à plat, ticket entier et net."
+                msg = if (rows.isEmpty()) "Aucun texte lu : photo trop floue ou trop sombre ? Reprends-la bien à plat, avec de la lumière."
+                    else if (parsed.isEmpty()) "${rows.size} lignes de texte lues, mais aucune ligne « article + prix » reconnue. Appuie sur « Voir le texte lu » et envoie-moi une capture."
                     else "${parsed.size} lignes lues · ${lines.count { it.keep }} associées. Vérifie avant d'enregistrer."
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                msg = "La lecture a pris trop de temps. Réessaie avec une photo plus nette, ticket bien à plat."
             } catch (e: Exception) {
                 msg = "Lecture impossible : ${e.message}"
             } finally { busy = false }
@@ -250,6 +276,10 @@ fun ReceiptScreen(modifier: Modifier) {
         }
         if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Text("  Lecture du ticket…") } }
         if (msg.isNotBlank()) item { Text(msg, fontSize = 13.sp) }
+        if (raw.isNotEmpty()) item {
+            TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Masquer le texte lu" else "Voir le texte lu (${raw.size} lignes)") }
+            if (showRaw) Text(raw.joinToString("\n"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         itemsIndexed(lines) { i, l ->
             Card(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),

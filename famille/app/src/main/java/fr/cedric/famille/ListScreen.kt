@@ -96,7 +96,9 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val list = d.list(listId) ?: run { onBack(); return }
     val color = listColor(list)
-    var input by remember { mutableStateOf("") }
+    // TextFieldValue : permet de vider vraiment le champ, même si le clavier a un mot « en cours »
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    val input = field.text
     var menu by remember { mutableStateOf(false) }
     var editList by remember { mutableStateOf(false) }
     var editRayons by remember { mutableStateOf(false) }
@@ -117,8 +119,9 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     val suggestions = Ops.suggestions(d, list, input)
 
     fun add(text: String) {
+        if (text.isBlank()) return
         Ops.addItem(listId, text, stores = listOfNotNull(tab))
-        input = ""
+        field = androidx.compose.ui.text.input.TextFieldValue("", selection = androidx.compose.ui.text.TextRange.Zero, composition = null)
     }
 
     fun tick(it: Item) {
@@ -221,7 +224,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
         ) {
             item {
                 OutlinedTextField(
-                    value = input, onValueChange = { input = it },
+                    value = field, onValueChange = { field = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(when {
