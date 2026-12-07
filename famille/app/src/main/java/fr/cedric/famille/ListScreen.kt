@@ -105,6 +105,8 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     var editStores by remember { mutableStateOf(false) }
     var confirmClean by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<Item?>(null) }
+    // sous-liste affichée (null = tous les magasins de la liste)
+    var tab by rememberSaveable(listId) { mutableStateOf<String?>(null) }
     var priceFor by remember { mutableStateOf<Item?>(null) }
     var shopMode by rememberSaveable { mutableStateOf(false) }
     var scanMsg by remember { mutableStateOf("") }
@@ -141,8 +143,6 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
             } catch (e: Exception) { scanMsg = "Échec : ${e.message}" }
         }
     }
-    // sous-liste affichée (null = tous les magasins de la liste)
-    var tab by rememberSaveable(listId) { mutableStateOf<String?>(null) }
     if (tab != null && tab !in list.stores) tab = null
 
     val all = d.itemsOf(listId)
