@@ -61,6 +61,9 @@ sealed interface Nav {
     data object Settings : Nav
     data object Recurring : Nav
     data object Products : Nav
+    data object Budget : Nav
+    data object Meals : Nav
+    data object Status : Nav
 }
 
 @Composable
@@ -79,13 +82,16 @@ fun Root(startTab: String, startList: String? = null) {
         return
     }
 
-    BackHandler(enabled = nav != Nav.Home) { nav = if (nav == Nav.Products) Nav.Settings else Nav.Home }
+    BackHandler(enabled = nav != Nav.Home) { nav = if (nav == Nav.Products || nav == Nav.Status) Nav.Settings else Nav.Home }
 
     when (val n = nav) {
         is Nav.ListN -> ListScreen(n.id, onBack = { nav = Nav.Home })
-        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home }, onProducts = { nav = Nav.Products })
+        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home }, onProducts = { nav = Nav.Products }, onStatus = { nav = Nav.Status })
         Nav.Recurring -> RecurringScreen(onBack = { nav = Nav.Home })
         Nav.Products -> ProductsScreen(onBack = { nav = Nav.Settings })
+        Nav.Budget -> BudgetScreen(onBack = { nav = Nav.Home })
+        Nav.Meals -> MealsScreen(onBack = { nav = Nav.Home })
+        Nav.Status -> StatusScreen(onBack = { nav = Nav.Settings })
         Nav.Home -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -107,7 +113,7 @@ fun Root(startTab: String, startList: String? = null) {
             val m = Modifier.padding(pad)
             when (tab) {
                 "lists" -> HomeScreen(m, onOpen = { nav = Nav.ListN(it) }, onSettings = { nav = Nav.Settings },
-                    onRecurring = { nav = Nav.Recurring })
+                    onRecurring = { nav = Nav.Recurring }, onBudget = { nav = Nav.Budget }, onMeals = { nav = Nav.Meals })
                 "tickets" -> ReceiptScreen(m)
                 else -> AgendaScreen(m, onSettings = { nav = Nav.Settings })
             }

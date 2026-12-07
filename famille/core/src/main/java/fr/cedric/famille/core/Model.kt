@@ -50,12 +50,14 @@ data class Place(
     val address: String,
     val lat: Double,
     val lon: Double,
+    val hours: String = "",      // horaires au format OpenStreetMap (« Mo-Sa 09:00-19:30 »)
 ) {
     fun toJson() = JSONObject().put("brand", brand).put("name", name).put("addr", address).put("lat", lat).put("lon", lon)
+        .put("h", hours)
 
     companion object {
         fun fromJson(o: JSONObject) = Place(o.optString("brand"), o.optString("name"), o.optString("addr"),
-            o.optDouble("lat"), o.optDouble("lon"))
+            o.optDouble("lat"), o.optDouble("lon"), o.optString("h"))
     }
 }
 
@@ -123,6 +125,7 @@ data class Item(
     val dormantUntil: Long = 0,      // jour (epochDay) de retour d'un article récurrent nettoyé
     val addedBy: String = "",
     val modBy: String = "",          // dernière personne qui l'a modifié ("auto" = récurrence)
+    val who: String = "",            // tâche attribuée à : "u1", "u2", "both" ou ""
     val createdAt: Long = nowMs(),
     val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
@@ -142,7 +145,7 @@ data class Item(
         .put("qty", qty).put("note", note).put("photo", photo).put("st", JSONArray(stores))
         .put("chk", checked).put("chkAt", checkedAt).put("chkU", checkU)
         .put("recd", recurDays).put("rec", recurDays / 7).put("rf", recurFrom).put("dorm", dormantUntil)
-        .put("by", addedBy).put("mby", modBy).put("c", createdAt).put("u", updatedAt).put("del", deleted)
+        .put("by", addedBy).put("mby", modBy).put("who", who).put("c", createdAt).put("u", updatedAt).put("del", deleted)
 
     companion object {
         fun fromJson(o: JSONObject) = Item(
@@ -163,11 +166,12 @@ data class Item(
             dormantUntil = o.optLong("dorm"),
             addedBy = o.optString("by"),
             modBy = o.optString("mby"),
+            who = o.optString("who"),
             createdAt = o.optLong("c"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),
             extra = unknown(o, setOf("id", "list", "name", "rayon", "qty", "note", "photo", "st", "chk", "chkAt", "chkU",
-                "recd", "rec", "rf", "dorm", "by", "mby", "c", "u", "del")),
+                "recd", "rec", "rf", "dorm", "by", "mby", "who", "c", "u", "del")),
         )
     }
 }
@@ -275,6 +279,11 @@ data class AppData(
     val items: List<Item> = emptyList(),
     val hist: List<Hist> = emptyList(),
     val events: List<Event> = emptyList(),
+    val buys: List<Buy> = emptyList(),
+    val recipes: List<Recipe> = emptyList(),
+    val menu: List<MenuEntry> = emptyList(),
+    val shared: Shared = Shared(),
+    val extra: String = "",
 ) {
     fun memberName(id: String) = when (id) {
         "both" -> "Les deux"
@@ -302,6 +311,11 @@ data class AppData(
         .put("items", JSONArray(items.map { it.toJson() }))
         .put("hist", JSONArray(hist.map { it.toJson() }))
         .put("events", JSONArray(events.map { it.toJson() }))
+        .put("buys", JSONArray(buys.map { it.toJson() }))
+        .put("recipes", JSONArray(recipes.map { it.toJson() }))
+        .put("menu", JSONArray(menu.map { it.toJson() }))
+        .put("shared", shared.toJson())
+        .also { j -> if (extra.isNotBlank()) runCatching { JSONObject(extra) }.getOrNull()?.let { x -> x.keys().forEach { k -> j.put(k, x.get(k)) } } }
 
     companion object {
         fun fromJson(o: JSONObject) = AppData(
@@ -311,6 +325,11 @@ data class AppData(
             items = o.optJSONArray("items").objs().map(Item::fromJson),
             hist = o.optJSONArray("hist").objs().map(Hist::fromJson),
             events = o.optJSONArray("events").objs().map(Event::fromJson),
+            buys = o.optJSONArray("buys").objs().map(Buy::fromJson),
+            recipes = o.optJSONArray("recipes").objs().map(Recipe::fromJson),
+            menu = o.optJSONArray("menu").objs().map(MenuEntry::fromJson),
+            shared = Shared.fromJson(o.optJSONObject("shared")),
+            extra = unknown(o, setOf("v", "members", "lists", "items", "hist", "events", "buys", "recipes", "menu", "shared")),
         )
 
         fun parse(text: String): AppData = fromJson(JSONObject(text))
@@ -374,6 +393,12 @@ fun merge(a: AppData, b: AppData): AppData {
         items = mergeItems(a.items, b.items, limit),
         hist = hist.values.toList(),
         events = m(a.events, b.events, { it.id }, { it.updatedAt }, { it.deleted }),
+        buys = m(a.buys, b.buys, { it.id }, { it.updatedAt }, { it.deleted })
+            .filter { it.day > today() - 800 }, // ~2 ans d'historique
+        recipes = m(a.recipes, b.recipes, { it.id }, { it.updatedAt }, { it.deleted }),
+        menu = m(a.menu, b.menu, { it.id }, { it.updatedAt }, { it.deleted }).filter { it.day > today() - 60 },
+        shared = if (a.shared.updatedAt >= b.shared.updatedAt) a.shared else b.shared,
+        extra = if (a.extra.length >= b.extra.length) a.extra else b.extra,
     ).canonical()
 }
 

@@ -21,6 +21,9 @@ import java.io.File
 
 enum class SyncState { OFF, IDLE, SYNCING, ERROR }
 
+/** Dernière action annulable : articles dans leur état d'avant. */
+data class Undo(val label: String, val items: List<Item>, val at: Long)
+
 /**
  * Données de l'appli : copie locale (fonctionne hors connexion) + synchro
  * avec un fichier unique dans Dropbox. Partagé par le téléphone et la montre.
@@ -39,6 +42,7 @@ object Store {
     val syncState = MutableStateFlow(SyncState.OFF)
     val syncMessage = MutableStateFlow("")
     val lastSync = MutableStateFlow(0L)
+    val undo = MutableStateFlow<Undo?>(null)
 
     /** Appelé après chaque changement venu de l'autre appareil : (avant, après). */
     val remoteListeners = mutableListOf<(AppData, AppData) -> Unit>()
@@ -217,6 +221,7 @@ object Store {
                 Ops.applyRecurrence()
                 synchronized(this@Store) { if (editCounter == startCounter) dirty = false }
                 runCatching { dailyBackup() }
+                runCatching { publishStatus() }
                 lastSync.value = nowMs()
                 prefs.edit().putLong("lastSync", lastSync.value).apply()
                 syncState.value = SyncState.IDLE
@@ -253,6 +258,51 @@ object Store {
                 delay(10_000)
             }
         }
+    }
+
+    // ------------------------------------------------------------ état des appareils
+
+    /** "phone" ou "watch", et version de l'appli : renseignés au démarrage. */
+    var deviceKind = "phone"
+    var appVersion = ""
+
+    val deviceId: String
+        get() = prefs.getString("deviceId", null) ?: newId().also { prefs.edit().putString("deviceId", it).apply() }
+
+    var lastWatchContact: Long
+        get() = prefs.getLong("lastWatchContact", 0)
+        set(v) = prefs.edit().putLong("lastWatchContact", v).apply()
+
+    /**
+     * Chaque appareil dépose son état dans Dropbox/etat (hors du fichier
+     * principal : ne déclenche pas de synchro chez les autres). Au plus toutes les 5 min.
+     */
+    private fun publishStatus() {
+        if (nowMs() - prefs.getLong("lastStatus", 0) < 5 * 60_000) return
+        val j = JSONObject().put("id", deviceId).put("kind", deviceKind).put("me", me)
+            .put("name", (if (deviceKind == "watch") "Montre de " else "Téléphone de ") + _data.value.memberName(me))
+            .put("version", appVersion).put("sync", nowMs()).put("watch", lastWatchContact)
+        dropbox.upload("/etat/$deviceId.json", j.toString().toByteArray(), overwrite = true)
+        prefs.edit().putLong("lastStatus", nowMs()).apply()
+    }
+
+    /** État de tous les appareils (pour l'écran « État de la synchro »). */
+    suspend fun deviceStatuses(): List<JSONObject> = withContext(Dispatchers.IO) {
+        if (!connected) return@withContext emptyList()
+        prefs.edit().putLong("lastStatus", 0).apply()
+        runCatching { publishStatus() }
+        dropbox.listFolder("/etat").filter { it.endsWith(".json") }.mapNotNull { p ->
+            runCatching { JSONObject(dropbox.download(p)!!.text) }.getOrNull()
+        }
+    }
+
+    /** Sauvegardes disponibles (chemins Dropbox), plus récentes d'abord. */
+    suspend fun backups(): List<String> = withContext(Dispatchers.IO) {
+        dropbox.listFolder("/Sauvegardes").filter { it.substringAfterLast('/').startsWith("famille_") }.reversed()
+    }
+
+    suspend fun readBackup(path: String): AppData = withContext(Dispatchers.IO) {
+        AppData.parse(dropbox.download(path)?.text ?: throw DropboxException("Sauvegarde introuvable"))
     }
 
     // ------------------------------------------------------------ sauvegardes
@@ -361,4 +411,9 @@ fun AppData.canonical() = AppData(
     items = items.sortedBy { it.id },
     hist = hist.sortedBy { it.key },
     events = events.sortedBy { it.id },
+    buys = buys.sortedBy { it.id },
+    recipes = recipes.sortedBy { it.id },
+    menu = menu.sortedBy { it.id },
+    shared = shared,
+    extra = extra,
 )

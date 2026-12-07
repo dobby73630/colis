@@ -20,8 +20,8 @@ android {
         applicationId = "fr.cedric.famille"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.13"
+        versionCode = 14
+        versionName = "0.14"
     }
 
     signingConfigs {
@@ -66,6 +66,13 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Lecture des tickets de caisse sur le téléphone (sans internet)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Codes-barres (photo du produit -> Open Food Facts)
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Rappel près d'un magasin (zones géographiques)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Widget écran d'accueil
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.glance:glance-material3:1.1.1")
 
     // Envoi de la connexion Dropbox à la montre
     implementation("com.google.android.gms:play-services-wearable:18.2.0")

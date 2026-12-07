@@ -65,6 +65,8 @@ private val ChipBg = Color(0xFF1E2420)
 class WearActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Store.deviceKind = "watch"
+        Store.appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }.getOrDefault("")
         Store.init(this)
         WatchLink.attach(this)
         lifecycleScope.launch { fetchAuth(this@WearActivity); WatchLink.fetchData(this@WearActivity) }
@@ -211,12 +213,36 @@ private fun ItemsScreen(listId: String, store: String?) {
         .sortedWith(compareBy({ order.indexOf(it.rayon).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.createdAt }))
     val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
     val state = rememberScalingLazyListState()
+    // ajout à la voix : « œufs, tofu et pain »
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        val txt = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
+        txt.split(Regex(",|;| et | puis ")).map { it.trim() }.filter { it.isNotEmpty() }
+            .forEach { Ops.addItem(listId, it, stores = listOfNotNull(store)) }
+        vibrate(ctx)
+    }
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
         ScalingLazyColumn(Modifier.fillMaxSize(), state = state) {
             item {
                 ListHeader {
                     Text("${store ?: list.name} · ${open.size} restant" + if (open.size > 1) "s" else "", color = Accent, fontWeight = FontWeight.Bold)
                 }
+            }
+            item {
+                Chip(
+                    onClick = {
+                        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Articles à ajouter")
+                        runCatching { voice.launch(i) }
+                    },
+                    label = { Text("Ajouter à la voix") },
+                    secondaryLabel = { Text("« œufs, tofu et pain »") },
+                    colors = ChipDefaults.primaryChipColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (open.isEmpty() && done.isEmpty()) item { Text("Liste vide", color = Color(0xFFB9C0BA)) }
             items(open, key = { it.id }) { it ->

@@ -87,6 +87,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
     var rayon by remember { mutableStateOf(item.rayon) }
     var photo by remember { mutableStateOf(item.photo) }
     var stores by remember { mutableStateOf(item.stores.toSet()) }
+    var who by remember { mutableStateOf(item.who) }
     var recur by remember { mutableStateOf(item.recurDays > 0) }
     var days by remember { mutableStateOf(if (item.recurDays > 0) item.recurDays else 7) }
     val oldPrice = d.priceOf(item.listId, item.name)
@@ -109,6 +110,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
         name = name.trim().ifBlank { item.name }, qty = qty.trim(), note = note.trim(), rayon = rayon, photo = photo,
         recurDays = if (recur) days else 0,
         stores = list?.stores?.filter { it in stores } ?: emptyList(),
+        who = who,
     )
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
@@ -130,6 +132,23 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
                 }
             }
 
+            if (list != null && list.isTodo) {
+                Text("Pour qui ?", fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(who.isBlank(), { who = "" }, label = { Text("Personne en particulier") })
+                    d.members.forEach { m -> FilterChip(who == m.id, { who = m.id }, label = { Text(m.name) }) }
+                    FilterChip(who == "both", { who = "both" }, label = { Text("Les deux") })
+                }
+            }
+            val sp = d.products.firstOrNull { it.listId == item.listId && fr.cedric.famille.core.norm(it.name) == fr.cedric.famille.core.norm(item.name) }?.storePrices.orEmpty()
+            if (sp.size >= 2) {
+                val sorted = sp.toList().sortedBy { it.second }
+                Text(
+                    "Prix par magasin : " + sorted.joinToString("  ·  ") { (k, v) -> String.format(Locale.FRENCH, "%s %.2f €", k, v) } +
+                        "  → moins cher chez " + sorted.first().first,
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (list != null && list.hasSubStores) {
                 Text("Où l'acheter", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

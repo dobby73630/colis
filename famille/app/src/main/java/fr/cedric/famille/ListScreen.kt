@@ -106,6 +106,41 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     var confirmClean by remember { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<Item?>(null) }
     var priceFor by remember { mutableStateOf<Item?>(null) }
+    var shopMode by rememberSaveable { mutableStateOf(false) }
+    var scanMsg by remember { mutableStateOf("") }
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    val undo by Store.undo.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(undo) {
+        val u = undo ?: return@LaunchedEffect
+        val r = snack.showSnackbar(u.label, actionLabel = "Annuler", duration = androidx.compose.material3.SnackbarDuration.Long)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) Ops.undo() else if (Store.undo.value == u) Store.undo.value = null
+    }
+    // mode courses : l'écran reste allumé
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(shopMode) {
+        view.keepScreenOn = shopMode
+        onDispose { view.keepScreenOn = false }
+    }
+    var scanUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val scanCam = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        val u = scanUri
+        if (ok && u != null) scope.launch {
+            scanMsg = "Lecture du code-barres…"
+            try {
+                val code = Scan.read(ctx, u)
+                if (code == null) { scanMsg = "Aucun code-barres lu : prends-le de plus près, bien net."; return@launch }
+                val p = Scan.lookup(code)
+                if (p == null) { scanMsg = "Code $code inconnu d'Open Food Facts : saisis le nom à la main."; return@launch }
+                Ops.addItem(listId, p.label, stores = listOfNotNull(tab))
+                val photo = Scan.savePhoto(p.imageUrl)
+                val added = Store.data.value.itemsOf(listId).firstOrNull { fr.cedric.famille.core.norm(it.name) == fr.cedric.famille.core.norm(p.label) }
+                if (added != null) Ops.saveItem(added.copy(
+                    note = listOfNotNull(added.note.ifBlank { null }, p.nutri.takeIf { it.isNotBlank() }?.let { "Nutri-Score $it" }).joinToString(" · "),
+                    photo = photo ?: added.photo))
+                scanMsg = "Ajouté : ${p.label}" + if (p.nutri.isNotBlank()) " (Nutri-Score ${p.nutri})" else ""
+            } catch (e: Exception) { scanMsg = "Échec : ${e.message}" }
+        }
+    }
     // sous-liste affichée (null = tous les magasins de la liste)
     var tab by rememberSaveable(listId) { mutableStateOf<String?>(null) }
     if (tab != null && tab !in list.stores) tab = null
@@ -125,7 +160,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     }
 
     fun tick(it: Item) {
-        Ops.toggle(it.id)
+        Ops.toggle(it.id, tab)
         priceFor = if (!it.checked && !list.isTodo) it else if (priceFor?.id == it.id) null else priceFor
     }
 
@@ -136,6 +171,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     val noPrice = open.count { d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()) == null }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
         topBar = {
             Column(Modifier.background(color).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,6 +188,19 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                                 onClick = { menu = false; confirmClean = true },
                             )
                             HorizontalDivider()
+                            if (!list.isTodo) {
+                                DropdownMenuItem(
+                                    text = { Text(if (shopMode) "Quitter le mode courses" else "Mode courses (écran allumé, gros texte)") },
+                                    onClick = { menu = false; shopMode = !shopMode },
+                                )
+                                DropdownMenuItem(text = { Text("Scanner un code-barres") }, onClick = {
+                                    menu = false
+                                    val f = java.io.File(java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }, "code.jpg")
+                                    val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                                    scanUri = u
+                                    scanCam.launch(u)
+                                })
+                            }
                             DropdownMenuItem(text = { Text("Modifier la liste") }, onClick = { menu = false; editList = true })
                             if (!list.isTodo) {
                                 DropdownMenuItem(text = { Text("Magasins et adresses") }, onClick = { menu = false; editStores = true })
@@ -222,7 +271,10 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         ) {
-            item {
+            if (scanMsg.isNotBlank()) item {
+                Text(scanMsg, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp).clickable { scanMsg = "" })
+            }
+            if (!shopMode) item {
                 OutlinedTextField(
                     value = field, onValueChange = { field = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -267,7 +319,8 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                         its.forEachIndexed { i, it ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ItemRow(it, color, showStores = list.hasSubStores && tab == null,
-                                price = d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()),
+                                price = d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()), big = shopMode,
+                                who = if (list.isTodo && it.who.isNotBlank()) d.memberName(it.who) else null,
                                 onClick = { tick(it) }, onLong = { sheetItem = it })
                         }
                     }
@@ -358,9 +411,10 @@ private fun SectionTitle(t: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?, onClick: () -> Unit, onLong: () -> Unit) {
+private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?, onClick: () -> Unit, onLong: () -> Unit,
+                    big: Boolean = false, who: String? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        Modifier.fillMaxWidth().heightIn(min = if (big) 68.dp else 52.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,7 +429,7 @@ private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?,
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                it.name, fontSize = 15.sp, fontWeight = if (it.checked) FontWeight.Normal else FontWeight.Medium,
+                it.name, fontSize = if (big) 22.sp else 15.sp, fontWeight = if (it.checked) FontWeight.Normal else FontWeight.Medium,
                 color = if (it.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (it.checked) TextDecoration.LineThrough else null,
             )
@@ -383,6 +437,7 @@ private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?,
                 it.qty.takeIf { q -> q.isNotBlank() }?.let { q -> if (q.all { c -> c.isDigit() }) "x$q" else q },
                 it.note.takeIf { n -> n.isNotBlank() },
                 if (showStores && it.stores.isNotEmpty()) it.stores.joinToString(", ") else null,
+                who?.let { w -> "pour $w" },
                 if (it.recurDays > 0) periodLabel(it.recurDays) else null,
             ).joinToString(" · ")
             if (sub.isNotBlank() && !it.checked) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

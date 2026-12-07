@@ -71,6 +71,7 @@ class PhoneListenerService : WearableListenerService() {
                 val fd = Tasks.await(Wearable.getDataClient(this).getFdForAsset(asset))
                 val text = fd.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
                 Store.mergeExternal(AppData.parse(text))
+                Store.lastWatchContact = fr.cedric.famille.core.nowMs()
             }
         }
     }

@@ -49,8 +49,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit, onStatus: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val d by Store.data.collectAsState()
@@ -82,6 +83,41 @@ fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit) {
                 listOf("auto" to "Automatique", "light" to "Clair", "dark" to "Sombre").forEach { (k, v) ->
                     FilterChip(theme == k, { Store.setThemeMode(k) }, label = { Text(v) })
                 }
+            }
+        }
+
+        Section("Synchro et sauvegardes") {
+            Text("Dernière synchro de chaque téléphone et de la montre, et restauration d'une sauvegarde.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onStatus) { Text("État de la synchro / Restaurer") }
+        }
+
+        Section("Rappel près d'un magasin") {
+            var geoOn by remember { mutableStateOf(Geo.enabled(ctx)) }
+            var bg by remember { mutableStateOf(Geo.hasBackground(ctx)) }
+            val bgPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+                bg = Geo.hasBackground(ctx)
+                if (bg) Geo.register(ctx)
+            }
+            Text("Une notification quand tu passes près d'un magasin où il reste des articles à prendre, seulement s'il est ouvert " +
+                "(horaires du magasin, sinon lun-sam 8h30-20h et dim 9h-12h30). Au plus une fois toutes les 3 h par magasin.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Activé", modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(geoOn, { geoOn = it; Geo.setEnabled(ctx, it); if (it) Geo.register(ctx) })
+            }
+            if (geoOn && !bg && android.os.Build.VERSION.SDK_INT >= 29) {
+                Text("Il faut autoriser la position « Toujours » (appli fermée).", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = { bgPerm.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Autoriser la position en permanence") }
+            }
+        }
+
+        Section("Widget de l'écran d'accueil") {
+            var wl by remember { mutableStateOf(ListWidget.listId(ctx)) }
+            Text("Ajoute le widget « Famille » depuis l'écran d'accueil (appui long › Widgets). Liste affichée :",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                d.visibleLists.forEach { l -> FilterChip(wl == l.id, { wl = l.id; ListWidget.setList(ctx, l.id) }, label = { Text(l.name) }) }
             }
         }
 

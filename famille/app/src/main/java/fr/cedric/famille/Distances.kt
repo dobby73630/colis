@@ -30,18 +30,18 @@ import kotlin.coroutines.resume
 data class StoreDist(
     val brand: String, val name: String, val address: String,
     val km: Double, val minutes: Int, val byRoad: Boolean, val pinned: Boolean,
-    val lat: Double = 0.0, val lon: Double = 0.0,
+    val lat: Double = 0.0, val lon: Double = 0.0, val hours: String = "",
 ) {
     val label: String
         get() = String.format(Locale.FRENCH, "%s · %.1f km", brand, km) + (if (byRoad) " · $minutes min" else "")
 }
 
 /** Résultat d'une recherche de magasin ou d'adresse. */
-data class Found(val name: String, val address: String, val lat: Double, val lon: Double, val km: Double, val type: String) {
-    fun toJson() = JSONObject().put("n", name).put("a", address).put("lat", lat).put("lon", lon).put("t", type)
+data class Found(val name: String, val address: String, val lat: Double, val lon: Double, val km: Double, val type: String, val hours: String = "") {
+    fun toJson() = JSONObject().put("n", name).put("a", address).put("lat", lat).put("lon", lon).put("t", type).put("h", hours)
 
     companion object {
-        fun fromJson(o: JSONObject) = Found(o.optString("n"), o.optString("a"), o.optDouble("lat"), o.optDouble("lon"), 0.0, o.optString("t"))
+        fun fromJson(o: JSONObject) = Found(o.optString("n"), o.optString("a"), o.optDouble("lat"), o.optDouble("lon"), 0.0, o.optString("t"), o.optString("h"))
     }
 }
 
@@ -150,7 +150,7 @@ object Distances {
 
     /** Nominatim : dans un carré d'environ 40 km autour de la position (bounded) ou classé par proximité. */
     private fun nominatim(query: String, loc: Location?, bounded: Boolean): List<Found> {
-        var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=40&countrycodes=fr,ch,it&q=" +
+        var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&limit=40&countrycodes=fr,ch,it&q=" +
             URLEncoder.encode(query, "UTF-8")
         if (loc != null) {
             url += String.format(Locale.US, "&viewbox=%.4f,%.4f,%.4f,%.4f",
@@ -168,6 +168,7 @@ object Distances {
                 o.optString("name").ifBlank { o.optString("display_name").substringBefore(",") },
                 addr(a.optString("road"), a.optString("house_number"), a.optString("postcode"), city),
                 lat, lon, if (loc != null) crow(loc, lat, lon) else 0.0, o.optString("type"),
+                o.optJSONObject("extratags")?.optString("opening_hours") ?: "",
             )
         }
     }
@@ -208,7 +209,7 @@ object Distances {
 
     /** Magasins d'une enseigne autour de la position (gardés 14 jours tant qu'on reste à moins de 5 km). */
     private fun brandShops(brand: String, loc: Location): List<Found> {
-        val key = "brand2_" + norm(brand)
+        val key = "brand3_" + norm(brand)
         prefs.getString(key, null)?.let { s ->
             val o = JSONObject(s)
             val center = Location("").apply { latitude = o.getDouble("lat"); longitude = o.getDouble("lon") }
@@ -249,10 +250,10 @@ object Distances {
         }.getOrNull()
     }
 
-    private fun toDist(loc: Location, brand: String, name: String, address: String, lat: Double, lon: Double, pinned: Boolean): StoreDist {
+    private fun toDist(loc: Location, brand: String, name: String, address: String, lat: Double, lon: Double, pinned: Boolean, hours: String = ""): StoreDist {
         val road = route(loc, lat, lon)
-        return if (road != null) StoreDist(brand, name, address, road.first, road.second, true, pinned, lat, lon)
-        else StoreDist(brand, name, address, crow(loc, lat, lon), 0, false, pinned, lat, lon)
+        return if (road != null) StoreDist(brand, name, address, road.first, road.second, true, pinned, lat, lon, hours)
+        else StoreDist(brand, name, address, crow(loc, lat, lon), 0, false, pinned, lat, lon, hours)
     }
 
     /** Met à jour les distances de toutes les listes qui ont des enseignes. */
@@ -276,12 +277,12 @@ object Distances {
                     val pin = l.place(brand)
                     try {
                         if (pin != null) {
-                            out += toDist(loc, brand, pin.name, pin.address, pin.lat, pin.lon, true)
+                            out += toDist(loc, brand, pin.name, pin.address, pin.lat, pin.lon, true, pin.hours)
                         } else {
                             val base = splitStore(brand).first
                             val allowed = allowedFormats(l, brand)
                             val best = brandShops(base, loc).filter { formatOf(it, base) in allowed }.minByOrNull { it.km }
-                            if (best != null) out += toDist(loc, brand, best.name, best.address, best.lat, best.lon, false)
+                            if (best != null) out += toDist(loc, brand, best.name, best.address, best.lat, best.lon, false, best.hours)
                         }
                     } catch (e: Exception) {
                         errs[l.id] = e.message ?: "réseau indisponible"
@@ -292,5 +293,6 @@ object Distances {
             }
             errors.value = errs
         }
+        runCatching { Geo.register(ctx) }
     }
 }

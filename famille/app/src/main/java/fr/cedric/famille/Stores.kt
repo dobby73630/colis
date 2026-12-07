@@ -194,7 +194,7 @@ private fun PlacePicker(brand: String, onDismiss: () -> Unit, onPick: (Place) ->
                     items(results) { f ->
                         Column(
                             Modifier.fillMaxWidth().clickable {
-                                onPick(Place(brand, f.name, f.address, f.lat, f.lon))
+                                onPick(Place(brand, f.name, f.address, f.lat, f.lon, f.hours))
                             }.padding(vertical = 8.dp),
                         ) {
                             Row {

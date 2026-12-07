@@ -47,6 +47,7 @@ object WatchLink {
         attached = true
         val app = ctx.applicationContext
         Store.localListeners += { push(app) }
+        Store.changeListeners += { ListsTile.update(app) }
     }
 
     private fun push(ctx: Context) {

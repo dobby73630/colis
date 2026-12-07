@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Famille</string>
+    <string name="widget_desc">Voir et cocher une liste de courses</string>
 </resources>

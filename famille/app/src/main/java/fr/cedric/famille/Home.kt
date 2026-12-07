@@ -107,7 +107,8 @@ fun Avatar(id: String, name: String, size: Int = 32) {
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> Unit, onRecurring: () -> Unit) {
+fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> Unit, onRecurring: () -> Unit,
+               onBudget: () -> Unit = {}, onMeals: () -> Unit = {}) {
     val d by Store.data.collectAsState()
     val dist by Distances.results.collectAsState()
     val distStatus by Distances.status.collectAsState()
@@ -196,6 +197,31 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
                         Text("Achats récurrents", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text("$nRec article${if (nRec > 1) "s" else ""} qui reviennent tout seuls dans leurs listes",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+        }
+        item {
+            val spent = fr.cedric.famille.core.Ops.spending(d, java.time.YearMonth.now()).sumOf { it.second }
+            val nMeals = d.menu.count { !it.deleted && it.day >= fr.cedric.famille.core.today() && it.day < fr.cedric.famille.core.today() + 7 }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Card(Modifier.weight(1f).clickable { onBudget() }, shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("Dépenses", fontWeight = FontWeight.SemiBold)
+                        Text("~" + fr.cedric.famille.core.euros(spent) + " ce mois" +
+                            (if (d.shared.budget > 0) " / " + fr.cedric.famille.core.euros(d.shared.budget) else ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Card(Modifier.weight(1f).clickable { onMeals() }, shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("Repas", fontWeight = FontWeight.SemiBold)
+                        Text(if (nMeals > 0) "$nMeals prévu${if (nMeals > 1) "s" else ""} cette semaine" else "Prévoir la semaine",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

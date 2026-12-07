@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -75,6 +76,7 @@ import fr.cedric.famille.core.recurLabel
 import fr.cedric.famille.core.reminderLabel
 import fr.cedric.famille.core.toLocal
 import fr.cedric.famille.core.toMs
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,6 +91,13 @@ private val FR = Locale.FRENCH
 
 @Composable
 fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    var agendaMenu by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf<String?>(null) }
+    var importUrl by remember { mutableStateOf(false) }
+    val icsPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importText = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrNull()
+    }
     val d by Store.data.collectAsState()
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
@@ -117,7 +126,16 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                     )
                     IconButton(onClick = { month = month.minusMonths(1); selected = null }) { Icon(Icons.Default.KeyboardArrowLeft, "Mois précédent") }
                     IconButton(onClick = { month = month.plusMonths(1); selected = null }) { Icon(Icons.Default.KeyboardArrowRight, "Mois suivant") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
+                    Box {
+                        IconButton(onClick = { agendaMenu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
+                        androidx.compose.material3.DropdownMenu(expanded = agendaMenu, onDismissRequest = { agendaMenu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("Importer un fichier .ics") },
+                                onClick = { agendaMenu = false; icsPicker.launch(arrayOf("text/calendar", "text/*", "application/octet-stream")) })
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("Importer depuis une adresse web") },
+                                onClick = { agendaMenu = false; importUrl = true })
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("Réglages") }, onClick = { agendaMenu = false; onSettings() })
+                        }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(filter == "all", { filter = "all" }, label = { Text("Tous") })
@@ -147,10 +165,12 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                                 val inMonth = YearMonth.from(day) == month
                                 val isSel = selected == day
                                 val isToday = day == today
+                                val holiday = fr.cedric.famille.core.joursFeries(day.year)[day]
                                 val dots = monthOcc.filter { it.start.toLocalDate() == day }.map { it.event }.distinctBy { if (it.color >= 0) "c${it.color}" else it.assignee }.take(3)
                                 val fg = when {
                                     isSel -> MaterialTheme.colorScheme.onPrimary
                                     isToday -> MaterialTheme.colorScheme.primary
+                                    holiday != null && inMonth -> MaterialTheme.colorScheme.error
                                     inMonth -> MaterialTheme.colorScheme.onSurface
                                     else -> MaterialTheme.colorScheme.outline
                                 }
@@ -181,6 +201,12 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                     else if (month == YearMonth.from(today)) "À venir ce mois-ci" else "Rendez-vous du mois",
                     fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp),
                 )
+            }
+            val feries = fr.cedric.famille.core.joursFeries(month.year).filter { (k, _) ->
+                if (selected != null) k == selected else YearMonth.from(k) == month }
+            if (feries.isNotEmpty()) item {
+                Text(feries.entries.joinToString("  ·  ") { (k, v) -> k.format(DateTimeFormatter.ofPattern("EEE d", FR)) + " : " + v + " (férié)" },
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
             }
             if (occ.isEmpty()) item {
                 Text(if (selected != null) "Rien ce jour-là." else "Aucun rendez-vous.",
@@ -237,6 +263,29 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
     }
 
     editing?.let { e -> EventSheet(e, d, isNew = d.events.none { it.id == e.id }, onDismiss = { editing = null }) }
+    if (importUrl) {
+        var url by remember { mutableStateOf("") }
+        val sc = androidx.compose.runtime.rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { importUrl = false },
+            title = { Text("Adresse du calendrier") },
+            text = { OutlinedTextField(url, { url = it }, placeholder = { Text("https://… .ics") }, singleLine = true) },
+            confirmButton = {
+                Button(enabled = url.isNotBlank(), onClick = {
+                    sc.launch {
+                        val t = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { fr.cedric.famille.core.http(url.trim().replace("webcal://", "https://"), method = "GET").text }.getOrNull()
+                        }
+                        importUrl = false
+                        if (t == null || !t.contains("BEGIN:VCALENDAR")) android.widget.Toast.makeText(ctx, "Calendrier illisible à cette adresse", android.widget.Toast.LENGTH_LONG).show()
+                        else importText = t
+                    }
+                }) { Text("Importer") }
+            },
+            dismissButton = { TextButton(onClick = { importUrl = false }) { Text("Annuler") } },
+        )
+    }
+    importText?.let { txt -> ImportDialog(txt, d, onDismiss = { importText = null }) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -331,6 +380,44 @@ private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Un
         text = { if (e.recur != Recur.NONE) Text("Toutes les occurrences seront supprimées.") },
         confirmButton = { TextButton(onClick = { Ops.deleteEvent(e.id); confirmDelete = false; onDismiss() }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
+    )
+}
+
+/** Choix de la personne et de la couleur avant d'importer un calendrier. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImportDialog(text: String, d: AppData, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var who by remember { mutableStateOf("both") }
+    var color by remember { mutableStateOf(-1) }
+    val preview = remember(text) { Ics.parse(text, "both", -1) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Importer ${preview.size} rendez-vous") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview.take(5).joinToString("\n") { it.title }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Label("Pour")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    d.members.forEach { m -> FilterChip(who == m.id, { who = m.id }, label = { Text(m.name) }) }
+                    FilterChip(who == "both", { who = "both" }, label = { Text("Les deux") })
+                }
+                Label("Couleur")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(color < 0, { color = -1 }, label = { Text("Auto") })
+                    EVENT_COLORS.forEachIndexed { i, c -> FilterChip(color == i, { color = i }, label = { Text(c.third) }) }
+                }
+                Text("Les rendez-vous déjà importés ne sont pas dupliqués.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button(enabled = preview.isNotEmpty(), onClick = {
+                Ops.importEvents(Ics.parse(text, who, color))
+                android.widget.Toast.makeText(ctx, "Calendrier importé", android.widget.Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text("Importer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
 }
 

@@ -83,16 +83,51 @@ object Ops {
         return hist.filter { it.key != key } + h
     }
 
-    fun toggle(itemId: String) = Store.update { d ->
+    /** Coche / décoche. Un article coché est noté comme achat (dépenses du mois). */
+    fun toggle(itemId: String, store: String? = null) = Store.update { d ->
         val now = nowMs()
+        val item = d.items.firstOrNull { it.id == itemId } ?: return@update d
+        val list = d.list(item.listId)
+        var buys = d.buys
+        if (!item.checked && list != null && !list.isTodo) {
+            val st = store ?: item.stores.singleOrNull() ?: ""
+            val p = d.priceOf(item.listId, item.name, st.ifBlank { null }) ?: -1.0
+            buys = buys + Buy(item.id + "@" + now, item.id, today(), item.listId, st, item.name, qtyCount(item.qty), p, Store.me)
+        } else if (item.checked) {
+            // décoché : on annule l'achat noté au moment du cochage
+            buys = buys.map { if (it.itemId == itemId && !it.deleted && it.id == itemId + "@" + item.checkedAt) it.copy(deleted = true, updatedAt = now) else it }
+        }
         d.withItem(itemId) {
             if (it.checked) it.copy(checked = false, checkedAt = 0, checkU = now)
             else it.copy(checked = true, checkedAt = now, checkU = now)
+        }.copy(buys = buys)
+    }
+
+    // ------------------------------------------------------------ annuler
+
+    private fun undoable(label: String, f: (AppData) -> AppData) {
+        val before = Store.data.value
+        Store.update(f)
+        val after = Store.data.value
+        val changed = before.items.filter { b -> after.items.firstOrNull { it.id == b.id } != b }
+        if (changed.isNotEmpty()) Store.undo.value = Undo(label, changed, nowMs())
+    }
+
+    /** Remet les articles touchés par la dernière action dans leur état d'avant. */
+    fun undo() {
+        val u = Store.undo.value ?: return
+        Store.undo.value = null
+        val now = nowMs()
+        Store.update { d ->
+            val ids = u.items.associateBy { it.id }
+            d.copy(items = d.items.map { cur ->
+                ids[cur.id]?.copy(updatedAt = now, checkU = now, modBy = Store.me) ?: cur
+            })
         }
     }
 
     /** Retire les articles cochés ; les récurrents se mettent en sommeil jusqu'à leur retour. */
-    fun clean(listId: String) = Store.update { d ->
+    fun clean(listId: String) = undoable("Liste nettoyée") { d ->
         val day = today()
         d.copy(items = d.items.map {
             if (it.listId == listId && it.checked && it.isActive(day)) {
@@ -121,11 +156,11 @@ object Ops {
         d.copy(items = d.items.map { if (it.id == item.id) fixed.copy(updatedAt = nowMs(), modBy = Store.me) else it }, hist = hist)
     }
 
-    fun deleteItem(itemId: String) = Store.update { d -> d.withItem(itemId) { it.copy(deleted = true) } }
+    fun deleteItem(itemId: String) = undoable("Article supprimé") { d -> d.withItem(itemId) { it.copy(deleted = true) } }
 
-    fun transfer(itemId: String, toListId: String) = Store.update { d ->
-        val to = d.list(toListId) ?: return@update d
-        val item = d.items.firstOrNull { it.id == itemId } ?: return@update d
+    fun transfer(itemId: String, toListId: String) = undoable("Article transféré") { d ->
+        val to = d.list(toListId) ?: return@undoable d
+        val item = d.items.firstOrNull { it.id == itemId } ?: return@undoable d
         val rayon = if (item.rayon in to.rayons) item.rayon else guessRayon(d, to, item.name)
         d.withItem(itemId) { it.copy(listId = toListId, rayon = rayon, stores = it.stores.filter { s -> s in to.stores }) }
             .let { it.copy(hist = touchHist(it.hist, toListId, item.name, rayon)) }
@@ -173,7 +208,13 @@ object Ops {
         var h = base.copy(price = p, priceAt = nowMs())
         if (store != null) h = h.copy(storePrices = if (price == null) h.storePrices - store else h.storePrices + (store to price))
         if (!alias.isNullOrBlank()) h = h.copy(aliases = (h.aliases + norm(alias)).distinct().sorted())
-        d.copy(hist = d.hist.filter { it.key != key } + h)
+        // l'achat noté aujourd'hui pour ce produit prend ce prix
+        val day = today()
+        val buys = if (price == null) d.buys else d.buys.map {
+            if (!it.deleted && it.day == day && it.listId == listId && norm(it.name) == norm(name) && (store == null || it.store == store || it.store.isBlank()))
+                it.copy(price = price, updatedAt = nowMs()) else it
+        }
+        d.copy(hist = d.hist.filter { it.key != key } + h, buys = buys)
     }
 
     /** Quantité numérique d'un article (« 2 », « x3 ») ; 1 sinon. */
@@ -230,6 +271,78 @@ object Ops {
 
     fun stopRecurring(itemId: String) = Store.update { d ->
         d.withItem(itemId) { if (it.isActive()) it.copy(recurDays = 0) else it.copy(recurDays = 0, deleted = true) }
+    }
+
+    // ------------------------------------------------------------ budget
+
+    fun setBudget(v: Double) = Store.update { d -> d.copy(shared = Shared(v, nowMs())) }
+
+    /** Dépenses d'un mois (prix de l'achat, sinon dernier prix connu). */
+    fun spending(d: AppData, ym: java.time.YearMonth): List<Pair<Buy, Double>> {
+        val from = ym.atDay(1).toEpochDay()
+        val to = ym.atEndOfMonth().toEpochDay()
+        return d.buys.filter { !it.deleted && it.day in from..to }.map { b ->
+            val unit = if (b.price >= 0) b.price else d.priceOf(b.listId, b.name, b.store.ifBlank { null }) ?: 0.0
+            b to unit * b.qty
+        }
+    }
+
+    // ------------------------------------------------------------ repas
+
+    fun saveRecipe(r: Recipe) = Store.update { d ->
+        val nr = r.copy(updatedAt = nowMs())
+        if (d.recipes.any { it.id == r.id }) d.copy(recipes = d.recipes.map { if (it.id == r.id) nr else it })
+        else d.copy(recipes = d.recipes + nr)
+    }
+
+    fun deleteRecipe(id: String) = Store.update { d ->
+        d.copy(recipes = d.recipes.map { if (it.id == id) it.copy(deleted = true, updatedAt = nowMs()) else it })
+    }
+
+    fun planMeal(day: Long, recipeId: String) = Store.update { d -> d.copy(menu = d.menu + MenuEntry(day = day, recipeId = recipeId)) }
+
+    fun unplanMeal(id: String) = Store.update { d ->
+        d.copy(menu = d.menu.map { if (it.id == id) it.copy(deleted = true, updatedAt = nowMs()) else it })
+    }
+
+    /** Ingrédients des repas prévus (pas encore envoyés) -> listes de courses. Retourne le nombre d'articles. */
+    fun sendMenu(days: LongRange): Int {
+        val d = Store.data.value
+        val todo = d.menu.filter { !it.deleted && !it.sent && it.day in days }
+        val ings = todo.flatMap { m -> d.recipes.firstOrNull { it.id == m.recipeId && !it.deleted }?.ingredients.orEmpty() }
+        ings.forEach { addItem(it.listId, it.name, it.qty) }
+        Store.update { dd -> dd.copy(menu = dd.menu.map { if (todo.any { t -> t.id == it.id }) it.copy(sent = true, updatedAt = nowMs()) else it }) }
+        return ings.size
+    }
+
+    // ------------------------------------------------------------ restauration
+
+    /**
+     * Remet les données d'une sauvegarde : tout ce qu'elle contient redevient
+     * la version la plus récente, et ce qui a été créé depuis est supprimé.
+     */
+    fun restore(b: AppData) = Store.update { d ->
+        val now = nowMs()
+        val bi = b.items.map { it.copy(updatedAt = now, checkU = now) }
+        val bl = b.lists.map { it.copy(updatedAt = now) }
+        val be = b.events.map { it.copy(updatedAt = now) }
+        AppData(
+            members = b.members.map { it.copy(updatedAt = now) },
+            lists = bl + d.lists.filter { c -> bl.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            items = bi + d.items.filter { c -> bi.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            hist = b.hist.map { it.copy(editedAt = now) } + d.hist.filter { c -> b.hist.none { it.key == c.key } }.map { it.copy(deleted = true, editedAt = now) },
+            events = be + d.events.filter { c -> be.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            buys = b.buys.map { it.copy(updatedAt = now) } + d.buys.filter { c -> b.buys.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            recipes = b.recipes.map { it.copy(updatedAt = now) } + d.recipes.filter { c -> b.recipes.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            menu = b.menu.map { it.copy(updatedAt = now) } + d.menu.filter { c -> b.menu.none { it.id == c.id } }.map { it.copy(deleted = true, updatedAt = now) },
+            shared = b.shared.copy(updatedAt = now),
+        )
+    }
+
+    /** Rendez-vous importés d'un calendrier (.ics) ; un même rendez-vous n'est pas importé deux fois. */
+    fun importEvents(events: List<Event>) = Store.update { d ->
+        val ids = d.events.map { it.id }.toSet()
+        d.copy(events = d.events + events.filter { it.id !in ids }.map { it.copy(createdBy = Store.me, modifiedBy = Store.me) })
     }
 
     // ------------------------------------------------------------ listes

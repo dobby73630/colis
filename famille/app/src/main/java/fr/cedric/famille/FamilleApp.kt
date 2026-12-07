@@ -35,8 +35,13 @@ class FamilleApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifs.createChannels(this)
+        Store.deviceKind = "phone"
+        Store.appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }.getOrDefault("")
         Store.init(this)
+        Distances.init(this)
         Store.changeListeners += { Reminders.reschedule(this, it) }
+        Store.changeListeners += { ListWidget.refresh(this) }
+        Store.changeListeners += { runCatching { BudgetAlert.check(this, it) } }
         Store.changeListeners += { WearLink.pushData(this) }
         WearLink.pushAll(this)
         Store.remoteListeners += { before, after ->
