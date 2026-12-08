@@ -148,7 +148,8 @@ fun ImportTextDialog(text: String, onDone: (String?) -> Unit) {
                         Checkbox(keep.getOrElse(i) { true }, { v -> keep[i] = v })
                         Column {
                             Text(it.name + if (it.qty.isNotBlank()) " · x${it.qty}" else "")
-                            val r = list?.let { l -> TextListParser.rayonFor(l, it.category) ?: if (l.isTodo) null else Ops.guessRayon(d, l, it.name) }
+                            // rayons de FamilyWall ignorés : l'article va dans le rayon habituel de ta liste
+                            val r = list?.let { l -> if (l.isTodo) null else Ops.guessRayon(d, l, it.name) }
                             if (r != null) Text(r, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -160,7 +161,7 @@ fun ImportTextDialog(text: String, onDone: (String?) -> Unit) {
             Button(enabled = list != null && n > 0, onClick = {
                 val l = list ?: return@Button
                 parsed.items.forEachIndexed { i, it ->
-                    if (keep.getOrElse(i) { true }) Ops.addItem(l.id, it.name, it.qty, listOfNotNull(store), TextListParser.rayonFor(l, it.category))
+                    if (keep.getOrElse(i) { true }) Ops.addItem(l.id, it.name, it.qty, listOfNotNull(store))
                 }
                 Toast.makeText(ctx, "$n article${if (n > 1) "s" else ""} ajouté${if (n > 1) "s" else ""} dans ${l.name}", Toast.LENGTH_SHORT).show()
                 onDone(l.id)
