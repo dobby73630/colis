@@ -345,6 +345,53 @@ object Ops {
         d.copy(events = d.events + events.filter { it.id !in ids }.map { it.copy(createdBy = Store.me, modifiedBy = Store.me) })
     }
 
+    // ------------------------------------------------------------ ordre des rayons et des produits
+
+    /** Ordre des rayons de la liste (store = null) ou d'un magasin précis. */
+    fun setRayonOrder(listId: String, store: String?, rayons: List<String>) = Store.update { d ->
+        d.copy(lists = d.lists.map { l ->
+            if (l.id != listId) l
+            else if (store == null) l.copy(rayons = rayons, updatedAt = nowMs())
+            else l.copy(storeRayons = l.storeRayons + (store to rayons), updatedAt = nowMs())
+        })
+    }
+
+    /** Renomme un rayon partout (liste, magasins, articles, produits). new = "" : supprime le rayon (articles en Divers). */
+    fun renameRayon(listId: String, old: String, new: String) = Store.update { d ->
+        val now = nowMs()
+        val target = new.trim()
+        fun conv(rs: List<String>) = if (target.isEmpty()) rs.filter { it != old } else rs.map { if (it == old) target else it }.distinct()
+        val to = target.ifEmpty { "Divers" }
+        d.copy(
+            lists = d.lists.map { l ->
+                if (l.id != listId) l else l.copy(
+                    rayons = conv(l.rayons).let { if (target.isEmpty() && "Divers" !in it) it + "Divers" else it },
+                    storeRayons = l.storeRayons.mapValues { conv(it.value) }, updatedAt = now,
+                )
+            },
+            items = d.items.map { if (it.listId == listId && it.rayon == old) it.copy(rayon = to, updatedAt = now) else it },
+            hist = d.hist.map { if (it.listId == listId && it.rayon == old) it.copy(rayon = to, editedAt = now) else it },
+        )
+    }
+
+    /** Un magasin reprend l'ordre commun de la liste. */
+    fun resetStoreRayons(listId: String, store: String) = Store.update { d ->
+        d.copy(lists = d.lists.map { l -> if (l.id == listId) l.copy(storeRayons = l.storeRayons - store, updatedAt = nowMs()) else l })
+    }
+
+    /** Ordre des produits dans un rayon (noms dans l'ordre voulu). */
+    fun setProductOrder(listId: String, rayon: String, names: List<String>) = Store.update { d ->
+        val now = nowMs()
+        var hist = d.hist
+        names.forEachIndexed { i, name ->
+            val key = listId + "|" + norm(name)
+            val cur = hist.firstOrNull { it.key == key }
+            val h = (cur ?: Hist(listId, name, rayon, 0, now)).copy(ord = i + 1, rayon = rayon, editedAt = now, deleted = false)
+            hist = hist.filter { it.key != key } + h
+        }
+        d.copy(hist = hist)
+    }
+
     // ------------------------------------------------------------ listes
 
     fun saveList(list: ShopList) = Store.update { d ->

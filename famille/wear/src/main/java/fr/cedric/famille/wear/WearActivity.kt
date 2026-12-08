@@ -208,9 +208,9 @@ private fun ItemsScreen(listId: String, store: String?) {
     val ctx = LocalContext.current
     val list = d.list(listId) ?: return
     val items = d.itemsOf(listId).filter { it.inStore(store) }
-    val order = list.rayons
+    val order = list.rayonsFor(store)
     val open = items.filter { !it.checked }
-        .sortedWith(compareBy({ order.indexOf(it.rayon).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.createdAt }))
+        .sortedWith(compareBy({ order.indexOf(it.rayon).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { d.productOrder(listId, it.name) }, { it.createdAt }))
     val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
     val state = rememberScalingLazyListState()
     // ajout à la voix : « œufs, tofu et pain »

@@ -88,7 +88,7 @@ import fr.cedric.famille.core.euros
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ListScreen(listId: String, onBack: () -> Unit) {
+fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit = {}) {
     val d by Store.data.collectAsState()
     val dist by Distances.results.collectAsState()
     val distErr by Distances.errors.collectAsState()
@@ -149,8 +149,13 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
     val items = all.filter { it.inStore(tab) }
     val open = items.filter { !it.checked }
     val done = items.filter { it.checked }.sortedByDescending { it.checkedAt }
-    val order = list.rayons + open.map { it.rayon }.filter { it !in list.rayons }.distinct()
-    val groups = order.mapNotNull { r -> open.filter { it.rayon == r }.sortedBy { it.createdAt }.takeIf { it.isNotEmpty() }?.let { r to it } }
+    val ray = list.rayonsFor(tab)
+    val order = ray + open.map { it.rayon }.filter { it !in ray }.distinct()
+    val groups = order.mapNotNull { r ->
+        open.filter { it.rayon == r }
+            .sortedWith(compareBy({ d.productOrder(listId, it.name) }, { it.createdAt }))
+            .takeIf { it.isNotEmpty() }?.let { r to it }
+    }
     val suggestions = Ops.suggestions(d, list, input)
 
     fun add(text: String) {
@@ -204,7 +209,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
                             DropdownMenuItem(text = { Text("Modifier la liste") }, onClick = { menu = false; editList = true })
                             if (!list.isTodo) {
                                 DropdownMenuItem(text = { Text("Magasins et adresses") }, onClick = { menu = false; editStores = true })
-                                DropdownMenuItem(text = { Text("Ordre des rayons") }, onClick = { menu = false; editRayons = true })
+                                DropdownMenuItem(text = { Text("Ordre des rayons et des produits") }, onClick = { menu = false; onRayons(tab) })
                             }
                         }
                     }

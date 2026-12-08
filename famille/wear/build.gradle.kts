@@ -21,8 +21,8 @@ android {
         applicationId = "fr.cedric.famille"
         minSdk = 30
         targetSdk = 34
-        versionCode = 16
-        versionName = "0.16"
+        versionCode = 17
+        versionName = "0.17"
     }
 
     signingConfigs {

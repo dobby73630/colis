@@ -69,6 +69,7 @@ data class ShopList(
     val rayons: List<String> = emptyList(),   // ordre des rayons dans le magasin
     val places: List<Place> = emptyList(),    // magasins précis épinglés (sinon le plus proche)
     val formats: Map<String, List<String>> = emptyMap(), // enseigne -> formats retenus (vide = tous sauf drive)
+    val storeRayons: Map<String, List<String>> = emptyMap(), // ordre des rayons propre à un magasin (sous-liste)
     val color: Int = 0,                       // index de couleur
     val position: Int = 0,
     val updatedAt: Long = nowMs(),
@@ -79,10 +80,13 @@ data class ShopList(
     /** Plusieurs magasins dans la même liste (ex. Bio : Satoriz, Biocoop, Biofrais). */
     val hasSubStores get() = stores.size >= 2
     fun place(brand: String) = places.firstOrNull { it.brand == brand }
+    /** Ordre des rayons pour une sous-liste (son ordre à elle s'il existe, sinon celui de la liste). */
+    fun rayonsFor(store: String?): List<String> = store?.let { storeRayons[it] }?.takeIf { it.isNotEmpty() } ?: rayons
 
     fun toJson() = ext(extra)
         .put("id", id).put("name", name).put("type", type)
         .put("fmt", JSONObject().also { j -> formats.forEach { (k, v) -> j.put(k, JSONArray(v)) } })
+        .put("sray", JSONObject().also { j -> storeRayons.forEach { (k, v) -> j.put(k, JSONArray(v)) } })
         .put("stores", JSONArray(stores)).put("rayons", JSONArray(rayons))
         .put("places", JSONArray(places.map { it.toJson() }))
         .put("color", color).put("pos", position)
@@ -97,11 +101,12 @@ data class ShopList(
             rayons = o.optJSONArray("rayons").strings(),
             places = o.optJSONArray("places").objs().map(Place::fromJson),
             formats = o.optJSONObject("fmt")?.let { j -> j.keys().asSequence().associateWith { j.optJSONArray(it).strings() } } ?: emptyMap(),
+            storeRayons = o.optJSONObject("sray")?.let { j -> j.keys().asSequence().associateWith { j.optJSONArray(it).strings() } } ?: emptyMap(),
             color = o.optInt("color"),
             position = o.optInt("pos"),
             updatedAt = o.optLong("u"),
             deleted = o.optBoolean("del"),
-            extra = unknown(o, setOf("id", "name", "type", "stores", "rayons", "places", "fmt", "color", "pos", "u", "del")),
+            extra = unknown(o, setOf("id", "name", "type", "stores", "rayons", "places", "fmt", "sray", "color", "pos", "u", "del")),
         )
     }
 }
@@ -192,6 +197,7 @@ data class Hist(
     val deleted: Boolean = false,
     val storePrices: Map<String, Double> = emptyMap(), // prix par magasin (sous-listes)
     val aliases: List<String> = emptyList(),           // libellés des tickets de caisse (normalisés)
+    val ord: Int = 0,                                   // place dans son rayon (0 = non classé)
     val extra: String = "",
 ) {
     val key get() = listId + "|" + norm(name)
@@ -200,7 +206,7 @@ data class Hist(
     fun toJson() = ext(extra).put("list", listId).put("name", name)
         .put("rayon", rayon).put("n", count).put("t", lastUsed)
         .put("p", price).put("pt", priceAt).put("e", editedAt).put("del", deleted)
-        .put("sp", JSONObject(storePrices as Map<*, *>)).put("al", JSONArray(aliases))
+        .put("sp", JSONObject(storePrices as Map<*, *>)).put("al", JSONArray(aliases)).put("o", ord)
 
     companion object {
         fun fromJson(o: JSONObject) = Hist(
@@ -209,7 +215,8 @@ data class Hist(
             o.optDouble("p", -1.0), o.optLong("pt"), o.optLong("e"), o.optBoolean("del"),
             storePrices = o.optJSONObject("sp")?.let { j -> j.keys().asSequence().associateWith { j.optDouble(it) } } ?: emptyMap(),
             aliases = o.optJSONArray("al").strings(),
-            extra = unknown(o, setOf("list", "name", "rayon", "n", "t", "p", "pt", "e", "del", "sp", "al")),
+            ord = o.optInt("o"),
+            extra = unknown(o, setOf("list", "name", "rayon", "n", "t", "p", "pt", "e", "del", "sp", "al", "o")),
         )
     }
 }
@@ -294,6 +301,12 @@ data class AppData(
     fun list(id: String) = lists.firstOrNull { it.id == id && !it.deleted }
     fun itemsOf(listId: String) = items.filter { it.listId == listId && it.isActive() }
     val products get() = hist.filter { !it.deleted }
+
+    /** Place d'un produit dans son rayon (ordre choisi dans les réglages), sinon très loin. */
+    fun productOrder(listId: String, name: String): Int {
+        val n = norm(name)
+        return hist.firstOrNull { !it.deleted && it.listId == listId && norm(it.name) == n }?.ord?.takeIf { it > 0 } ?: 100_000
+    }
 
     /** Dernier prix connu d'un produit (cette liste d'abord, sinon une autre). */
     fun priceOf(listId: String, name: String, store: String? = null): Double? {

@@ -78,6 +78,7 @@ sealed interface Nav {
     data object Budget : Nav
     data object Meals : Nav
     data object Status : Nav
+    data class Rayons(val listId: String?, val store: String?, val back: Nav) : Nav
 }
 
 @Composable
@@ -102,11 +103,19 @@ fun Root(startTab: String, startList: String? = null) {
         return
     }
 
-    BackHandler(enabled = nav != Nav.Home) { nav = if (nav == Nav.Products || nav == Nav.Status) Nav.Settings else Nav.Home }
+    BackHandler(enabled = nav != Nav.Home) {
+        nav = when (val n = nav) {
+            is Nav.Rayons -> n.back
+            Nav.Products, Nav.Status -> Nav.Settings
+            else -> Nav.Home
+        }
+    }
 
     when (val n = nav) {
-        is Nav.ListN -> ListScreen(n.id, onBack = { nav = Nav.Home })
-        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home }, onProducts = { nav = Nav.Products }, onStatus = { nav = Nav.Status })
+        is Nav.ListN -> ListScreen(n.id, onBack = { nav = Nav.Home }, onRayons = { st -> nav = Nav.Rayons(n.id, st, n) })
+        is Nav.Rayons -> RayonsScreen(n.listId, n.store, onBack = { nav = n.back })
+        Nav.Settings -> SettingsScreen(onBack = { nav = Nav.Home }, onProducts = { nav = Nav.Products }, onStatus = { nav = Nav.Status },
+            onRayons = { nav = Nav.Rayons(null, null, Nav.Settings) })
         Nav.Recurring -> RecurringScreen(onBack = { nav = Nav.Home })
         Nav.Products -> ProductsScreen(onBack = { nav = Nav.Settings })
         Nav.Budget -> BudgetScreen(onBack = { nav = Nav.Home })

@@ -51,7 +51,7 @@ import java.util.Locale
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit, onStatus: () -> Unit = {}) {
+fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit, onStatus: () -> Unit = {}, onRayons: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val d by Store.data.collectAsState()
@@ -84,6 +84,13 @@ fun SettingsScreen(onBack: () -> Unit, onProducts: () -> Unit, onStatus: () -> U
                     FilterChip(theme == k, { Store.setThemeMode(k) }, label = { Text(v) })
                 }
             }
+        }
+
+        Section("Ordre des rayons") {
+            Text("Pour chaque liste et chaque magasin (Satoriz, Biocoop…), range les rayons dans l'ordre de ton parcours, " +
+                "et les produits dans l'ordre où tu les trouves dans chaque rayon.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onRayons) { Text("Organiser les rayons") }
         }
 
         Section("Synchro et sauvegardes") {
