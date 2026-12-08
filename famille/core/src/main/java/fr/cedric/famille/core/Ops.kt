@@ -45,7 +45,7 @@ object Ops {
     private fun unionStores(a: List<String>, b: List<String>) =
         if (a.isEmpty() || b.isEmpty()) emptyList() else (a + b).distinct()
 
-    fun addItem(listId: String, rawName: String, qty: String = "", stores: List<String> = emptyList()) {
+    fun addItem(listId: String, rawName: String, qty: String = "", stores: List<String> = emptyList(), rayonHint: String? = null) {
         val name = rawName.trim().replaceFirstChar { it.uppercase() }
         if (name.isBlank()) return
         Store.update { d ->
@@ -68,7 +68,7 @@ object Ops {
                         recurFrom = today())
                 }
             }
-            val rayon = guessRayon(d, list, name)
+            val rayon = rayonHint?.takeIf { it in list.rayons } ?: guessRayon(d, list, name)
             val item = Item(listId = listId, name = name, rayon = rayon, qty = qty, stores = stores, addedBy = Store.me, modBy = Store.me)
             d.copy(items = d.items + item, hist = touchHist(d.hist, listId, name, rayon))
         }

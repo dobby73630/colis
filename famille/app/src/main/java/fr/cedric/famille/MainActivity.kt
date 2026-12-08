@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
         val t = intent?.getStringExtra("tab") ?: ""
         if (t == "agenda") startTab = "agenda"
         if (t.startsWith("lists:")) startList = t.removePrefix("lists:")
+        handleShare(intent)
         // synchro en direct tant que l'appli est à l'écran
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -52,6 +54,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent { FamilleTheme { Root(startTab, startList) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Liste partagée depuis une autre appli (FamilyWall…) : « Partager › Famille ». */
+    private fun handleShare(i: android.content.Intent?) {
+        if (i?.action == android.content.Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
+            i.getStringExtra(android.content.Intent.EXTRA_TEXT)?.let { SharedImport.text.value = it }
+        }
     }
 }
 
@@ -76,6 +90,12 @@ fun Root(startTab: String, startList: String? = null) {
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+
+    val shared by SharedImport.text.collectAsState()
+    shared?.let { txt -> ImportTextDialog(txt, onDone = { listId ->
+        SharedImport.text.value = null
+        if (listId != null && !needSetup) nav = Nav.ListN(listId)
+    }) }
 
     if (needSetup) {
         SetupScreen(onDone = { needSetup = false })
