@@ -160,6 +160,12 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
 
     fun add(text: String) {
         if (text.isBlank()) return
+        // plusieurs lignes collées (liste FamilyWall…) : import article par article
+        if (text.trim().lines().count { it.isNotBlank() } > 1) {
+            SharedImport.text.value = text
+            field = androidx.compose.ui.text.input.TextFieldValue("")
+            return
+        }
         Ops.addItem(listId, text, stores = listOfNotNull(tab))
         field = androidx.compose.ui.text.input.TextFieldValue("", selection = androidx.compose.ui.text.TextRange.Zero, composition = null)
     }
@@ -434,7 +440,7 @@ private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?,
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                it.name, fontSize = if (big) 22.sp else 15.sp, fontWeight = if (it.checked) FontWeight.Normal else FontWeight.Medium,
+                short(it.name), maxLines = 2, fontSize = if (big) 22.sp else 15.sp, fontWeight = if (it.checked) FontWeight.Normal else FontWeight.Medium,
                 color = if (it.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (it.checked) TextDecoration.LineThrough else null,
             )

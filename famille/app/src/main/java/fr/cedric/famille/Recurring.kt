@@ -233,7 +233,7 @@ private fun RecurringSheet(item: Item?, onDismiss: () -> Unit) {
     }
     if (confirmDelete && item != null) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Supprimer « ${item.name} » des achats récurrents ?") },
+        title = { Text("Supprimer « ${short(item.name)} » des achats récurrents ?") },
         text = { Text("S'il est sur la liste en ce moment, il y reste, mais ne reviendra plus.") },
         confirmButton = { TextButton(onClick = { Ops.stopRecurring(item.id); confirmDelete = false; onDismiss() }) {
             Text("Supprimer", color = MaterialTheme.colorScheme.error) } },

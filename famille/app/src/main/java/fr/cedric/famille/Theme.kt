@@ -119,3 +119,11 @@ val EVENT_COLORS = listOf(
 fun eventColor(e: fr.cedric.famille.core.Event): Color =
     if (e.color in EVENT_COLORS.indices) EVENT_COLORS[e.color].let { if (isDark()) it.second else it.first }
     else memberColor(e.assignee)
+
+
+/** Nom raccourci pour les titres (1re ligne, 40 caractères au plus). */
+fun short(s: String): String {
+    val first = s.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+    val more = s.trim().lines().count { it.isNotBlank() } > 1
+    return if (first.length > 40) first.take(38) + "…" else if (more) "$first…" else first
+}

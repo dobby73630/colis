@@ -371,7 +371,7 @@ fun ListEditDialog(list: ShopList, isNew: Boolean, onDismiss: () -> Unit, onDele
     )
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Supprimer « ${list.name} » ?") },
+        title = { Text("Supprimer « ${short(list.name)} » ?") },
         text = { Text("La liste et tous ses articles seront supprimés sur les deux téléphones.") },
         confirmButton = {
             TextButton(onClick = { Ops.deleteList(list.id); confirmDelete = false; onDismiss(); onDeleted() }) {

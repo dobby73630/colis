@@ -376,7 +376,7 @@ private fun EventSheet(e: Event, d: AppData, isNew: Boolean, onDismiss: () -> Un
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Supprimer « ${e.title} » ?") },
+        title = { Text("Supprimer « ${short(e.title)} » ?") },
         text = { if (e.recur != Recur.NONE) Text("Toutes les occurrences seront supprimées.") },
         confirmButton = { TextButton(onClick = { Ops.deleteEvent(e.id); confirmDelete = false; onDismiss() }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },

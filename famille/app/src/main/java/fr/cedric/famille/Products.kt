@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -92,9 +93,11 @@ fun ProductsScreen(onBack: () -> Unit) {
                 Text("Aucun produit appris pour cette liste.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp))
             }
             items(prods, key = { it.key }) { h ->
-                Column(Modifier.fillMaxWidth().clickable { editing = h }.padding(vertical = 10.dp)) {
+                var askDelete by remember { mutableStateOf(false) }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { editing = h }.padding(vertical = 10.dp)) {
                     Row {
-                        Text(h.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(short(h.name), fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.weight(1f))
                         if (h.hasPrice) Text(String.format(Locale.FRENCH, "%.2f €", h.price), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(
@@ -106,6 +109,16 @@ fun ProductsScreen(onBack: () -> Unit) {
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // suppression directe, sans ouvrir la fiche
+                IconButton(onClick = { askDelete = true }) { Icon(androidx.compose.material.icons.Icons.Default.Delete, "Supprimer") }
+                }
+                if (askDelete) AlertDialog(
+                    onDismissRequest = { askDelete = false },
+                    title = { Text("Supprimer « ${short(h.name)} » ?") },
+                    confirmButton = { TextButton(onClick = { Ops.deleteProduct(h); askDelete = false }) {
+                        Text("Supprimer", color = MaterialTheme.colorScheme.error) } },
+                    dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Annuler") } },
+                )
                 HorizontalDivider()
             }
         }
@@ -163,7 +176,7 @@ fun ProductDialog(h: Hist?, listId: String, onDismiss: () -> Unit, initialName: 
     )
     if (confirmDelete && h != null) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Supprimer « ${h.name} » ?") },
+        title = { Text("Supprimer « ${short(h.name)} » ?") },
         text = { Text("Il ne sera plus proposé (sur les deux téléphones). Les articles déjà dans les listes ne bougent pas.") },
         confirmButton = { TextButton(onClick = { Ops.deleteProduct(h); confirmDelete = false; onDismiss() }) {
             Text("Supprimer", color = MaterialTheme.colorScheme.error) } },

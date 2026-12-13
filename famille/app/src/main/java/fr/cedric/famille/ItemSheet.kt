@@ -252,7 +252,7 @@ fun ItemSheet(item: Item, d: AppData, onDismiss: () -> Unit) {
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Supprimer « ${item.name} » ?") },
+        title = { Text("Supprimer « ${short(item.name)} » ?") },
         confirmButton = {
             TextButton(onClick = { Ops.deleteItem(item.id); confirmDelete = false; onDismiss() }) {
                 Text("Supprimer", color = MaterialTheme.colorScheme.error)
