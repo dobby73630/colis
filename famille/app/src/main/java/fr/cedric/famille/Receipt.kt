@@ -9,6 +9,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,60 +87,88 @@ import java.io.File
 import java.util.Locale
 
 /** Une ligne de ticket : libellé lu, prix unitaire, produit associé (null = ignorer). */
-data class ReceiptLine(val label: String, val price: Double, val product: String?, val known: Boolean, val keep: Boolean)
+data class ReceiptLine(
+    val label: String, val price: Double, val product: String?, val known: Boolean, val keep: Boolean,
+    val qty: Double = 1.0, val unit: String = "", val total: Double = price,
+)
+
+/** Ligne d'article lue sur le ticket. */
+data class Parsed(val label: String, val qty: Double, val unit: String, val unitPrice: Double, val total: Double)
 
 object ReceiptParser {
-    // prix en fin de ligne, éventuellement suivi de €, EUR et d'un code TVA (A, B, 1, 2, *…)
-    private val PRICE = Regex("(-?\\d{1,4}\\s?[.,]\\s?\\d{2})\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
-    private val ONLY_PRICE = Regex("^\\s*-?\\d{1,4}\\s?[.,]\\s?\\d{2}\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
+    private const val P = "(\\d{1,4}\\s?[.,]\\s?\\d{2})"
+    // un ou deux prix en fin de ligne (prix unitaire puis prix total), puis €, EUR, code TVA…
+    private val PRICES = Regex(P + "(?:\\s*€)?(?:\\s+" + P + ")?\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
+    private val ONLY_PRICES = Regex("^\\s*" + P + "(?:\\s*€)?(?:\\s+" + P + ")?\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
+    // quantité en tête : « 20 un », « 0.882 kg », « 2 x », « 1 / un »
+    private val LEAD = Regex("^(\\d{1,3}(?:[.,]\\d{1,3})?)[\\s/|]*(un|kg|g|pce|pc|x)?\\b[\\s/|]*(.+)$", RegexOption.IGNORE_CASE)
     private val QTY = Regex("^(\\d{1,3})\\s*[xX*]\\s*(\\d{1,4}[.,]\\d{2})")
     private val SKIP = listOf(
         "total", "tva", "carte", "cb ", "c.b", "espece", "rendu", "monnaie", "a payer", "montant", "ticket",
         "avoir", "fidelite", "points", "ttc", "solde", "paiement", "credit", "debit", "articles", "article(s)",
         "net ", "remise", "reduction", "bon ", "caisse", "merci", "siret", "tel ", "date", "heure", "vendeur",
+        "client", "serveur", "impression", "encaiss", "ouvert", "%",
     )
 
     private fun num(s: String) = s.replace(" ", "").replace(",", ".").toDouble()
 
     /**
-     * Ticket un peu penché : le libellé et le prix peuvent tomber sur deux
-     * rangées différentes. Une rangée qui n'est qu'un prix est recollée au
+     * Ticket un peu penché : le libellé et les prix peuvent tomber sur deux
+     * rangées différentes. Une rangée qui n'est que des prix est recollée au
      * libellé sans prix juste au-dessus.
      */
     private fun glue(rows: List<String>): List<String> {
         val out = mutableListOf<String>()
         for (r in rows) {
             val prev = out.lastOrNull()
-            if (prev != null && ONLY_PRICE.matches(r) && PRICE.find(prev) == null && prev.count { it.isLetter() } >= 3) {
+            if (prev != null && ONLY_PRICES.matches(r) && PRICES.find(prev) == null && prev.count { it.isLetter() } >= 3) {
                 out[out.size - 1] = "$prev ${r.trim()}"
             } else out += r
         }
         return out
     }
 
-    /** Lignes de texte (déjà regroupées par rangée) -> articles avec prix. */
-    fun parse(rowsIn: List<String>): List<Pair<String, Double>> {
-        val rows = glue(rowsIn)
-        val out = mutableListOf<Pair<String, Double>>()
-        for (raw in rows) {
-            val row = raw.trim()
+    /** Rangées de texte -> articles (quantité, unité, prix unitaire, total). */
+    fun parse(rowsIn: List<String>): List<Parsed> {
+        val out = mutableListOf<Parsed>()
+        for (raw in glue(rowsIn)) {
+            val row = raw.trim().replace(Regex("\\s+"), " ")
+            val n = norm(row)
             val q = QTY.find(row)
             if (q != null && row.count { it.isLetter() } < 3) {
-                // « 2 x 1,25 » : prix unitaire de l'article précédent
-                if (out.isNotEmpty()) out[out.size - 1] = out.last().first to num(q.groupValues[2])
+                // « 2 x 1,25 » sur sa propre ligne : quantité et prix unitaire de l'article précédent
+                if (out.isNotEmpty()) {
+                    val last = out.last()
+                    val qty = q.groupValues[1].toDouble()
+                    out[out.size - 1] = last.copy(qty = qty, unitPrice = num(q.groupValues[2]))
+                }
                 continue
             }
-            val m = PRICE.find(row) ?: continue
-            val price = num(m.groupValues[1])
-            if (price <= 0 || price > 500) continue
-            var label = row.substring(0, m.range.first).trim().trim('*', '-', '.', ':')
-            label = label.replace(Regex("^\\d{6,}\\s*"), "") // code-barres
-                .replace(Regex("\\s+\\d+([.,]\\d+)?\\s*(kg|g)?\\s*[xX*]\\s*\\d+[.,]\\d{2}.*$"), "") // « 0,450 kg x 3,20 »
-                .replace(Regex("\\s{2,}"), " ").trim()
-            val n = norm(label)
-            if (label.count { it.isLetter() } < 3) continue
             if (SKIP.any { n.contains(it) }) continue
-            out += label to price
+            val m = PRICES.find(row) ?: continue
+            val p1 = num(m.groupValues[1])
+            val p2 = m.groupValues[2].takeIf { it.isNotBlank() }?.let { num(it) }
+            var label = row.substring(0, m.range.first).trim()
+            var qty: Double? = null
+            var unit = ""
+            val lm = LEAD.find(label)
+            if (lm != null && Regex("[A-Za-zÀ-ÿ]{3}").containsMatchIn(lm.groupValues[3])) {
+                qty = lm.groupValues[1].replace(",", ".").toDouble()
+                unit = lm.groupValues[2].lowercase()
+                label = lm.groupValues[3].trim()
+            }
+            label = label.replace(Regex("^\\d{6,}\\s*"), "").trim('*', '-', '.', ':', ' ')
+            if (label.count { it.isLetter() } < 3) continue
+            val unitPrice: Double
+            val total: Double
+            if (p2 != null) { unitPrice = p1; total = p2 }
+            else {
+                total = p1
+                unitPrice = if (qty != null && qty > 1 && unit != "kg" && unit != "g") p1 / qty else p1
+            }
+            if (unitPrice <= 0 || unitPrice > 500) continue
+            val finalQty = qty ?: if (unitPrice > 0) Math.round(total / unitPrice * 1000) / 1000.0 else 1.0
+            out += Parsed(label, finalQty, unit, unitPrice, total)
         }
         return out
     }
@@ -173,7 +215,7 @@ private fun decode(ctx: Context, uri: Uri, max: Int = 2200): Bitmap {
 }
 
 /** Reconnaissance du texte (sur le téléphone, sans internet) puis regroupement par rangée. */
-private suspend fun ocrRows(bmp: Bitmap): List<String> {
+private suspend fun ocrRows(bmp: Bitmap): List<Pair<String, Float>> {
     val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     val text = rec.process(InputImage.fromBitmap(bmp, 0)).await()
     data class L(val t: String, val cy: Float, val h: Float, val x: Int)
@@ -187,7 +229,7 @@ private suspend fun ocrRows(bmp: Bitmap): List<String> {
         if (last != null && kotlin.math.abs(last.map { it.cy }.average() - l.cy) < l.h * 0.75) last += l else rows += mutableListOf(l)
     }
     rec.close()
-    return rows.map { r -> r.sortedBy { it.x }.joinToString(" ") { it.t } }
+    return rows.map { r -> r.sortedBy { it.x }.joinToString(" ") { it.t } to (r.map { it.cy }.average().toFloat() / bmp.height) }
 }
 
 /** Onglet « Tickets » : photo du ticket de caisse -> prix des produits, par magasin. */
@@ -205,28 +247,46 @@ fun ReceiptScreen(modifier: Modifier) {
     var msg by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Int?>(null) }
     var raw by remember { mutableStateOf<List<String>>(emptyList()) }
+    var shot by remember { mutableStateOf<Bitmap?>(null) }
+    var allRows by remember { mutableStateOf<List<Pair<String, Float>>>(emptyList()) }
+    var top by remember { mutableStateOf(0f) }
+    var bottom by remember { mutableStateOf(1f) }
     var showRaw by remember { mutableStateOf(false) }
     val list = d.list(listId)
     if (list != null && list.stores.size == 1) store = list.stores.first()
 
+    /** Lignes d'articles de la zone choisie (entre les deux barres). */
+    fun applyZone() {
+        val rows = allRows.filter { it.second in top..bottom }.map { it.first }
+        raw = rows
+        val parsed = ReceiptParser.parse(rows)
+        val dd = Store.data.value
+        val prods = dd.products.filter { it.listId == listId }
+        val cat = Catalog.products(dd.list(listId)?.type ?: "")
+        lines.clear()
+        parsed.forEach { p ->
+            val m = ReceiptParser.match(p.label, prods, cat)
+            lines += ReceiptLine(p.label, p.unitPrice, m?.first, m?.second == true, keep = m != null, qty = p.qty, unit = p.unit, total = p.total)
+        }
+        msg = if (allRows.isEmpty()) msg
+            else if (parsed.isEmpty()) "Aucune ligne « article + prix » dans la zone choisie. Agrandis la zone, ou appuie sur « Voir le texte lu »."
+            else "${parsed.size} articles lus · ${lines.count { it.keep }} associés. Vérifie quantités et prix unitaires avant d'enregistrer."
+    }
+
     fun analyse(uri: Uri) {
-        busy = true; msg = ""; lines.clear()
+        busy = true; msg = ""; lines.clear(); shot = null; allRows = emptyList()
         scope.launch {
             try {
                 val bmp = withContext(Dispatchers.Default) { decode(ctx, uri) }
-                val rows = kotlinx.coroutines.withTimeout(60_000) { ocrRows(bmp) }
-                raw = rows
-                val parsed = ReceiptParser.parse(rows)
-                val dd = Store.data.value
-                val prods = dd.products.filter { it.listId == listId }
-                val cat = Catalog.products(dd.list(listId)?.type ?: "")
-                parsed.forEach { (label, price) ->
-                    val m = ReceiptParser.match(label, prods, cat)
-                    lines += ReceiptLine(label, price, m?.first, m?.second == true, keep = m != null)
-                }
-                msg = if (rows.isEmpty()) "Aucun texte lu : photo trop floue ou trop sombre ? Reprends-la bien à plat, avec de la lumière."
-                    else if (parsed.isEmpty()) "${rows.size} lignes de texte lues, mais aucune ligne « article + prix » reconnue. Appuie sur « Voir le texte lu » et envoie-moi une capture."
-                    else "${parsed.size} lignes lues · ${lines.count { it.keep }} associées. Vérifie avant d'enregistrer."
+                val rr = kotlinx.coroutines.withTimeout(60_000) { ocrRows(bmp) }
+                shot = bmp
+                allRows = rr
+                // zone de départ : de la 1re à la dernière ligne d'article reconnue
+                val hits = rr.filter { ReceiptParser.parse(listOf(it.first)).isNotEmpty() }
+                top = ((hits.firstOrNull()?.second ?: 0f) - 0.015f).coerceAtLeast(0f)
+                bottom = ((hits.lastOrNull()?.second ?: 1f) + 0.015f).coerceAtMost(1f)
+                applyZone()
+                if (rr.isEmpty()) msg = "Aucun texte lu : photo trop floue ou trop sombre ? Reprends-la bien à plat, avec de la lumière."
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 msg = "La lecture a pris trop de temps. Réessaie avec une photo plus nette, ticket bien à plat."
             } catch (e: Exception) {
@@ -275,6 +335,14 @@ fun ReceiptScreen(modifier: Modifier) {
             )
         }
         if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Text("  Lecture du ticket…") } }
+        shot?.let { b ->
+            item {
+                Text("Zone des articles", fontWeight = FontWeight.SemiBold)
+                Text("Fais glisser les deux barres vertes pour encadrer seulement les lignes d'articles (sans l'en-tête ni le total).",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CropBox(b, top, bottom, onChange = { t, bo -> top = t; bottom = bo }, onDone = { applyZone() })
+            }
+        }
         if (msg.isNotBlank()) item { Text(msg, fontSize = 13.sp) }
         if (raw.isNotEmpty()) item {
             TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Masquer le texte lu" else "Voir le texte lu (${raw.size} lignes)") }
@@ -290,6 +358,12 @@ fun ReceiptScreen(modifier: Modifier) {
                     Checkbox(l.keep && l.product != null, { lines[i] = l.copy(keep = it) }, enabled = l.product != null)
                     Column(Modifier.weight(1f).clickable { picking = i }) {
                         Text(l.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            (if (l.unit == "kg" || l.unit == "g") String.format(Locale.FRENCH, "%.3f kg × prix au kg", l.qty)
+                            else String.format(Locale.FRENCH, "%s × prix unitaire", if (l.qty % 1.0 == 0.0) l.qty.toInt().toString() else l.qty.toString())) +
+                                String.format(Locale.FRENCH, " = %.2f €", l.total),
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(
                             when {
                                 l.product == null -> "→ choisir un produit"
@@ -361,4 +435,48 @@ private fun ProductPicker(d: AppData, listId: String, label: String, onDismiss: 
         confirmButton = { TextButton(onClick = { onPick(null, false) }) { Text("Ignorer cette ligne") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
     )
+}
+
+
+/** Photo du ticket avec deux barres à faire glisser pour délimiter la zone des articles. */
+@Composable
+private fun CropBox(b: Bitmap, top: Float, bottom: Float, onChange: (Float, Float) -> Unit, onDone: () -> Unit) {
+    val img = remember(b) { b.asImageBitmap() }
+    var h by remember { mutableStateOf(1f) }
+    val curTop by androidx.compose.runtime.rememberUpdatedState(top)
+    val curBottom by androidx.compose.runtime.rememberUpdatedState(bottom)
+    val green = androidx.compose.ui.graphics.Color(0xFF5CC28D)
+    val dim = androidx.compose.ui.graphics.Color(0x99000000)
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().aspectRatio(b.width.toFloat() / b.height)
+            .onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f) },
+    ) {
+        Image(img, "Ticket", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+        // zones grisées hors sélection
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawRect(dim, size = androidx.compose.ui.geometry.Size(size.width, size.height * top))
+            drawRect(dim, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * bottom),
+                size = androidx.compose.ui.geometry.Size(size.width, size.height * (1 - bottom)))
+        }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        listOf(true, false).forEach { isTop ->
+            val pos = if (isTop) top else bottom
+            Box(
+                Modifier.fillMaxWidth().height(36.dp)
+                    .offset { androidx.compose.ui.unit.IntOffset(0, (pos * h - with(density) { 18.dp.toPx() }).toInt()) }
+                    .pointerInput(isTop) {
+                        detectVerticalDragGestures(onDragEnd = { onDone() }) { change, dy ->
+                            change.consume()
+                            val f = dy / h
+                            if (isTop) onChange((curTop + f).coerceIn(0f, curBottom - 0.02f), curBottom)
+                            else onChange(curTop, (curBottom + f).coerceIn(curTop + 0.02f, 1f))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(green))
+                Box(Modifier.size(28.dp).clip(CircleShape).background(green))
+            }
+        }
+    }
 }
