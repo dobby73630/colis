@@ -39,6 +39,8 @@ object Basket {
         }.sortedWith(compareByDescending<StoreBasket> { it.priced }.thenBy { it.total })
 }
 
+private fun eur(v: Double) = formatPrice(v) + " €"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BasketSheet(
@@ -64,9 +66,9 @@ fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>
                 Text("Panier ${list.name}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat("Estimé", euros(total), Modifier.weight(1f))
-                    Stat("Déjà pris", euros(spent), Modifier.weight(1f))
-                    Stat("Reste", euros(total - spent), Modifier.weight(1f))
+                    Stat("Estimé", eur(total), Modifier.weight(1f))
+                    Stat("Déjà pris", eur(spent), Modifier.weight(1f))
+                    Stat("Reste", eur(total - spent), Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Budget pour ce panier", fontWeight = FontWeight.SemiBold)
@@ -80,7 +82,7 @@ fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>
                     if (budget > 0) {
                         val r = budget - total
                         Text(
-                            if (r >= 0) "Marge ${euros(r)}" else "Dépassement ${euros(-r)}",
+                            if (r >= 0) "Marge ${eur(r)}" else "Dépassement ${eur(-r)}",
                             color = if (r >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -97,7 +99,8 @@ fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>
                     Spacer(Modifier.height(18.dp))
                     Text("Comparer les magasins", fontWeight = FontWeight.SemiBold)
                     Text("Avec les prix relevés en cochant ou sur les tickets.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val best = cmp.filter { it.missing == 0 && it.priced > 0 }.minByOrNull { it.total }
+                    val maxP = cmp.maxOf { it.priced }
+                    val best = if (maxP > 0) cmp.filter { it.priced == maxP }.minByOrNull { it.total } else null
                     cmp.forEach { c ->
                         Row(
                             Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp))
@@ -112,7 +115,7 @@ fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text(if (c.priced > 0) euros(c.total) else "—", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(if (c.priced > 0) eur(c.total) else "—", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -125,7 +128,7 @@ fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                     Text(
-                        prices.joinToString("   ") { (st, p) -> (if (p == min && prices.size > 1) "✓ " else "") + "${short(st, 12)} ${euros(p)}" },
+                        prices.joinToString("   ") { (st, p) -> (if (p == min && prices.size > 1) "✓ " else "") + "${short(st, 12)} ${eur(p)}" },
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
