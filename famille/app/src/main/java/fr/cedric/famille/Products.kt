@@ -95,6 +95,7 @@ fun ProductsScreen(onBack: () -> Unit) {
             items(prods, key = { it.key }) { h ->
                 var askDelete by remember { mutableStateOf(false) }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (h.thumb.isNotBlank()) { PhotoThumb(h.thumb, 44); androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 10.dp)) }
                 Column(Modifier.weight(1f).clickable { editing = h }.padding(vertical = 10.dp)) {
                     Row {
                         Text(short(h.name), fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.weight(1f))
@@ -103,6 +104,8 @@ fun ProductsScreen(onBack: () -> Unit) {
                     Text(
                         listOfNotNull(
                             h.rayon.ifBlank { null },
+                            h.nutri.takeIf { it.isNotBlank() }?.let { "Nutri-Score $it" },
+                            if (h.barcode.isNotBlank()) "scanné" else null,
                             if (h.count > 0) "acheté ${h.count} fois" else null,
                             if (h.storePrices.isNotEmpty()) h.storePrices.entries.joinToString(" · ") { (k, v) -> String.format(Locale.FRENCH, "%s %.2f €", k, v) } else null,
                         ).joinToString(" · "),

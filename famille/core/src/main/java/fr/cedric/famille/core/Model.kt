@@ -198,6 +198,9 @@ data class Hist(
     val storePrices: Map<String, Double> = emptyMap(), // prix par magasin (sous-listes)
     val aliases: List<String> = emptyList(),           // libellés des tickets de caisse (normalisés)
     val ord: Int = 0,                                   // place dans son rayon (0 = non classé)
+    val barcode: String = "",                           // code-barres scanné
+    val thumb: String = "",                             // vignette (fichier dans Dropbox/photos, ~10 Ko)
+    val nutri: String = "",                             // Nutri-Score (A à E)
     val extra: String = "",
 ) {
     val key get() = listId + "|" + norm(name)
@@ -207,6 +210,7 @@ data class Hist(
         .put("rayon", rayon).put("n", count).put("t", lastUsed)
         .put("p", price).put("pt", priceAt).put("e", editedAt).put("del", deleted)
         .put("sp", JSONObject(storePrices as Map<*, *>)).put("al", JSONArray(aliases)).put("o", ord)
+        .put("bc", barcode).put("th", thumb).put("ns", nutri)
 
     companion object {
         fun fromJson(o: JSONObject) = Hist(
@@ -216,7 +220,10 @@ data class Hist(
             storePrices = o.optJSONObject("sp")?.let { j -> j.keys().asSequence().associateWith { j.optDouble(it) } } ?: emptyMap(),
             aliases = o.optJSONArray("al").strings(),
             ord = o.optInt("o"),
-            extra = unknown(o, setOf("list", "name", "rayon", "n", "t", "p", "pt", "e", "del", "sp", "al", "o")),
+            barcode = o.optString("bc"),
+            thumb = o.optString("th"),
+            nutri = o.optString("ns"),
+            extra = unknown(o, setOf("list", "name", "rayon", "n", "t", "p", "pt", "e", "del", "sp", "al", "o", "bc", "th", "ns")),
         )
     }
 }
@@ -301,6 +308,15 @@ data class AppData(
     fun list(id: String) = lists.firstOrNull { it.id == id && !it.deleted }
     fun itemsOf(listId: String) = items.filter { it.listId == listId && it.isActive() }
     val products get() = hist.filter { !it.deleted }
+
+    /** Produit déjà scanné (n'importe quelle liste) pour ce code-barres. */
+    fun byBarcode(code: String): Hist? = hist.firstOrNull { !it.deleted && it.barcode == code }
+
+    /** Vignette connue pour un article (produit scanné du même nom dans la liste). */
+    fun thumbOf(listId: String, name: String): String {
+        val n = norm(name)
+        return hist.firstOrNull { !it.deleted && it.listId == listId && norm(it.name) == n && it.thumb.isNotBlank() }?.thumb ?: ""
+    }
 
     /** Place d'un produit dans son rayon (ordre choisi dans les réglages), sinon très loin. */
     fun productOrder(listId: String, name: String): Int {
@@ -397,6 +413,9 @@ fun merge(a: AppData, b: AppData): AppData {
             base.copy(count = maxOf(h.count, cur.count), lastUsed = maxOf(h.lastUsed, cur.lastUsed),
                 price = pr.price, priceAt = pr.priceAt,
                 storePrices = other.storePrices + pr.storePrices,
+                barcode = base.barcode.ifBlank { if (base === h) cur.barcode else h.barcode },
+                thumb = base.thumb.ifBlank { if (base === h) cur.thumb else h.thumb },
+                nutri = base.nutri.ifBlank { if (base === h) cur.nutri else h.nutri },
                 aliases = (h.aliases + cur.aliases).distinct().sorted())
         }
     }

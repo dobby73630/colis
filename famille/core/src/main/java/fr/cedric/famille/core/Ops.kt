@@ -345,6 +345,25 @@ object Ops {
         d.copy(events = d.events + events.filter { it.id !in ids }.map { it.copy(createdBy = Store.me, modifiedBy = Store.me) })
     }
 
+    // ------------------------------------------------------------ produits scannés
+
+    /** Enregistre un produit scanné (code-barres, vignette, Nutri-Score) dans Mes produits de la liste. */
+    fun saveScanned(listId: String, name: String, code: String, thumb: String, nutri: String) = Store.update { d ->
+        val list = d.list(listId) ?: return@update d
+        val key = listId + "|" + norm(name)
+        val cur = d.hist.firstOrNull { it.key == key }
+        val h = (cur ?: Hist(listId, name, guessRayon(d, list, name), 1, nowMs())).copy(
+            barcode = code, thumb = thumb.ifBlank { cur?.thumb ?: "" }, nutri = nutri.ifBlank { cur?.nutri ?: "" },
+            deleted = false, editedAt = nowMs(),
+        )
+        d.copy(hist = d.hist.filter { it.key != key } + h)
+    }
+
+    /** Produits scannés d'une liste, les plus achetés d'abord. */
+    fun scannedProducts(d: AppData, listId: String) =
+        d.products.filter { it.listId == listId && (it.barcode.isNotBlank() || it.thumb.isNotBlank()) }
+            .sortedWith(compareByDescending<Hist> { it.count }.thenBy { norm(it.name) })
+
     // ------------------------------------------------------------ ordre des rayons et des produits
 
     /** Ordre des rayons de la liste (store = null) ou d'un magasin précis. */

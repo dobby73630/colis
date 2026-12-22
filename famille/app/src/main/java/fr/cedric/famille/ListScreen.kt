@@ -124,6 +124,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         onDispose { view.keepScreenOn = false }
     }
     var scanUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var unknownCode by remember { mutableStateOf<Pair<String, android.net.Uri>?>(null) }
     val scanCam = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
         val u = scanUri
         if (ok && u != null) scope.launch {
@@ -131,14 +132,19 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
             try {
                 val code = Scan.read(ctx, u)
                 if (code == null) { scanMsg = "Aucun code-barres lu : prends-le de plus près, bien net."; return@launch }
+                // produit déjà scanné : ajout immédiat, même sans réseau
+                val known = Store.data.value.byBarcode(code)
+                if (known != null) {
+                    Ops.addItem(listId, known.name, stores = listOfNotNull(tab))
+                    if (known.listId != listId) Ops.saveScanned(listId, known.name, code, known.thumb, known.nutri)
+                    scanMsg = "Ajouté : ${known.name}"
+                    return@launch
+                }
                 val p = Scan.lookup(code)
-                if (p == null) { scanMsg = "Code $code inconnu d'Open Food Facts : saisis le nom à la main."; return@launch }
+                if (p == null) { unknownCode = code to u; scanMsg = ""; return@launch }
                 Ops.addItem(listId, p.label, stores = listOfNotNull(tab))
-                val photo = Scan.savePhoto(p.imageUrl)
-                val added = Store.data.value.itemsOf(listId).firstOrNull { fr.cedric.famille.core.norm(it.name) == fr.cedric.famille.core.norm(p.label) }
-                if (added != null) Ops.saveItem(added.copy(
-                    note = listOfNotNull(added.note.ifBlank { null }, p.nutri.takeIf { it.isNotBlank() }?.let { "Nutri-Score $it" }).joinToString(" · "),
-                    photo = photo ?: added.photo))
+                val th = Scan.savePhoto(p.imageUrl) ?: Scan.thumbFromShot(ctx, u)
+                Ops.saveScanned(listId, p.label, code, th ?: "", p.nutri)
                 scanMsg = "Ajouté : ${p.label}" + if (p.nutri.isNotBlank()) " (Nutri-Score ${p.nutri})" else ""
             } catch (e: Exception) { scanMsg = "Échec : ${e.message}" }
         }
@@ -180,6 +186,12 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
     val spent = cost(done)
     val left = cost(open)
     val noPrice = open.count { d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()) == null }
+    var showBasket by remember { mutableStateOf(false) }
+    val bprefs = remember { ctx.getSharedPreferences("panier", android.content.Context.MODE_PRIVATE) }
+    var basketBudget by remember(listId) { mutableStateOf(bprefs.getFloat("b_$listId", 0f).toDouble()) }
+    if (showBasket) BasketSheet(d, list, open, done, basketBudget,
+        onBudget = { v -> basketBudget = v; bprefs.edit().putFloat("b_$listId", v.toFloat()).apply() },
+        onClose = { showBasket = false })
 
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
@@ -242,12 +254,17 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                         color = Color.White, fontSize = 13.sp, maxLines = 2,
                     )
                 }
-                if (!list.isTodo && (spent > 0 || left > 0)) Text(
-                    "Dépensé ~${euros(spent)} · Reste ~${euros(left)}" +
-                        (if (noPrice > 0) " · $noPrice sans prix" else ""),
-                    color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 12.dp, top = 4.dp),
-                )
+                if (!list.isTodo && (open.isNotEmpty() || done.isNotEmpty())) {
+                    val over = basketBudget > 0 && spent + left > basketBudget
+                    Text(
+                        (if (spent > 0 || left > 0) "Dépensé ~${euros(spent)} · Reste ~${euros(left)}" else "Panier") +
+                            (if (noPrice > 0) " · $noPrice sans prix" else "") +
+                            (if (basketBudget > 0) " / ${euros(basketBudget)}" + (if (over) " ⚠" else "") else "") + "  ›",
+                        color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        modifier = Modifier.padding(start = 12.dp, top = 4.dp).clip(RoundedCornerShape(6.dp))
+                            .clickable { showBasket = true }.padding(vertical = 2.dp, horizontal = 2.dp),
+                    )
+                }
                 if (list.hasSubStores) {
                     Row(
                         Modifier.padding(start = 8.dp, top = 8.dp).horizontalScroll(rememberScrollState()),
@@ -303,6 +320,16 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                     keyboardActions = KeyboardActions(onDone = { add(input) }),
                     trailingIcon = { IconButton(onClick = { add(input) }, enabled = input.isNotBlank()) { Icon(Icons.Default.Add, "Ajouter") } },
                 )
+                val scanned = Ops.scannedProducts(d, listId)
+                if (scanned.isNotEmpty() && input.isBlank()) {
+                    Text("Mes produits scannés", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        items(scanned, key = { it.key }) { h ->
+                            val inList = open.any { fr.cedric.famille.core.norm(it.name) == fr.cedric.famille.core.norm(h.name) }
+                            ScannedTile(h, inList, onClick = { add(h.name) })
+                        }
+                    }
+                }
                 if (suggestions.isNotEmpty()) {
                     if (input.isBlank()) Text("Souvent achetés", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -332,6 +359,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                             ItemRow(it, color, showStores = list.hasSubStores && tab == null,
                                 price = d.priceOf(listId, it.name, tab ?: it.stores.singleOrNull()), big = shopMode,
                                 who = if (list.isTodo && it.who.isNotBlank()) d.memberName(it.who) else null,
+                                thumb = d.thumbOf(listId, it.name),
                                 onClick = { tick(it) }, onLong = { sheetItem = it })
                         }
                     }
@@ -355,6 +383,29 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         }
     }
 
+    unknownCode?.let { (code, uri) ->
+        var nm by remember(code) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { unknownCode = null },
+            title = { Text("Produit inconnu") },
+            text = {
+                Column {
+                    Text("Le code $code n'est pas dans Open Food Facts. Donne-lui un nom : il sera reconnu au prochain scan.", fontSize = 13.sp)
+                    OutlinedTextField(nm, { nm = it }, singleLine = true, placeholder = { Text("Nom du produit") }, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = nm.isNotBlank(), onClick = {
+                    val n = nm.trim().replaceFirstChar { it.uppercase() }
+                    unknownCode = null
+                    Ops.addItem(listId, n, stores = listOfNotNull(tab))
+                    scope.launch { Ops.saveScanned(listId, n, code, Scan.thumbFromShot(ctx, uri) ?: "", "") }
+                    scanMsg = "Ajouté : $n"
+                }) { Text("Ajouter") }
+            },
+            dismissButton = { TextButton(onClick = { unknownCode = null }) { Text("Annuler") } },
+        )
+    }
     if (confirmClean) AlertDialog(
         onDismissRequest = { confirmClean = false },
         title = { Text("Nettoyer la liste ?") },
@@ -375,6 +426,29 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         val fresh = d.items.firstOrNull { it.id == si.id } ?: si
         ItemSheet(fresh, d, onDismiss = { sheetItem = null })
     }
+}
+
+/** Vignette d'un produit scanné : un appui l'ajoute à la liste. */
+@Composable
+private fun ScannedTile(h: fr.cedric.famille.core.Hist, inList: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.width(76.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (inList) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            if (h.thumb.isNotBlank()) PhotoThumb(h.thumb, 56) else Text(h.name.take(1), fontWeight = FontWeight.Bold)
+            if (h.nutri.isNotBlank()) Text(h.nutri, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(4.dp)).background(nutriColor(h.nutri)).padding(horizontal = 4.dp))
+        }
+        Text(h.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+fun nutriColor(n: String) = when (n.uppercase()) {
+    "A" -> Color(0xFF038141); "B" -> Color(0xFF85BB2F); "C" -> Color(0xFFE6A700); "D" -> Color(0xFFEE8100); else -> Color(0xFFE63E11)
 }
 
 /** Saisie rapide du prix après avoir coché un article. */
@@ -423,7 +497,7 @@ private fun SectionTitle(t: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?, onClick: () -> Unit, onLong: () -> Unit,
-                    big: Boolean = false, who: String? = null) {
+                    big: Boolean = false, who: String? = null, thumb: String = "") {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (big) 68.dp else 52.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
@@ -458,6 +532,7 @@ private fun ItemRow(it: Item, color: Color, showStores: Boolean, price: Double?,
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp),
         )
         if (it.photo.isNotBlank()) PhotoThumb(it.photo, 36)
+        else if (thumb.isNotBlank()) PhotoThumb(thumb, 36)
         if (it.recurDays > 0) Icon(Icons.Default.Refresh, "Récurrent", tint = color, modifier = Modifier.padding(start = 6.dp).size(18.dp))
     }
 }

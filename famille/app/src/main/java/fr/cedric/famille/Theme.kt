@@ -122,8 +122,8 @@ fun eventColor(e: fr.cedric.famille.core.Event): Color =
 
 
 /** Nom raccourci pour les titres (1re ligne, 40 caractères au plus). */
-fun short(s: String): String {
+fun short(s: String, max: Int = 40): String {
     val first = s.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: ""
     val more = s.trim().lines().count { it.isNotBlank() } > 1
-    return if (first.length > 40) first.take(38) + "…" else if (more) "$first…" else first
+    return if (first.length > max) first.take(max - 2) + "…" else if (more) "$first…" else first
 }

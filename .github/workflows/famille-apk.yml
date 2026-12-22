@@ -32,6 +32,19 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
+      - name: Tests (lecture des tickets) et captures d'écran
+        continue-on-error: true
+        run: ./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures
+          path: |
+            famille/app/build/outputs/roborazzi/
+            famille/app/build/reports/tests/
+          if-no-files-found: ignore
+
       - name: Renommer les APK
         id: apk
         run: |

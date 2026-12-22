@@ -50,15 +50,33 @@ object Scan {
             p.optString("nutriscore_grade").uppercase().takeIf { it.length == 1 } ?: "", p.optString("image_front_small_url"))
     }
 
-    /** Télécharge la petite photo du produit et l'enregistre comme photo d'article. */
+    /** Vignette très légère (240 px, ~10 Ko), synchronisée avec l'autre téléphone. */
+    private fun thumb(bmp: android.graphics.Bitmap): String {
+        val s = 240f / maxOf(bmp.width, bmp.height)
+        val small = if (s < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt(), (bmp.height * s).toInt(), true) else bmp
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+        val name = "t_" + newId() + ".jpg"
+        Store.addLocalPhoto(name, out.toByteArray())
+        return name
+    }
+
+    /** Vignette à partir de la photo du produit d'Open Food Facts. */
     suspend fun savePhoto(url: String): String? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
         runCatching {
             val r = http(url, method = "GET", timeoutMs = 20_000)
-            if (r.code != 200 || BitmapFactory.decodeByteArray(r.body, 0, r.body.size) == null) return@runCatching null
-            val name = newId() + ".jpg"
-            Store.addLocalPhoto(name, r.body)
-            name
+            val bmp = if (r.code == 200) BitmapFactory.decodeByteArray(r.body, 0, r.body.size) else null
+            bmp?.let { thumb(it) }
+        }.getOrNull()
+    }
+
+    /** Vignette à partir de la photo prise pour le scan (si le produit n'a pas de photo connue). */
+    suspend fun thumbFromShot(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)?.let { thumb(it) }
         }.getOrNull()
     }
 }

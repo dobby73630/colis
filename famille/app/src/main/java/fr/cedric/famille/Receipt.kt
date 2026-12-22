@@ -103,6 +103,8 @@ object ReceiptParser {
     // quantité en tête : « 20 un », « 0.882 kg », « 2 x », « 1 / un »
     private val LEAD = Regex("^(\\d{1,3}(?:[.,]\\d{1,3})?)[\\s/|]*(un|kg|g|pce|pc|x)?\\b[\\s/|]*(.+)$", RegexOption.IGNORE_CASE)
     private val QTY = Regex("^(\\d{1,3})\\s*[xX*]\\s*(\\d{1,4}[.,]\\d{2})")
+    // ligne de pesée sous l'article : « 0,740 kg x 2,00 €/kg »
+    private val WEIGHT = Regex("^(\\d{1,3}[.,]\\d{1,3})\\s*kg\\s*[xX*]?\\s*(\\d{1,4}[.,]\\d{2})", RegexOption.IGNORE_CASE)
     private val SKIP = listOf(
         "total", "tva", "carte", "cb ", "c.b", "espece", "rendu", "monnaie", "a payer", "montant", "ticket",
         "avoir", "fidelite", "points", "ttc", "solde", "paiement", "credit", "debit", "articles", "article(s)",
@@ -134,6 +136,12 @@ object ReceiptParser {
         for (raw in glue(rowsIn)) {
             val row = raw.trim().replace(Regex("\\s+"), " ")
             val n = norm(row)
+            val w = WEIGHT.find(row)
+            if (w != null && row.count { it.isLetter() } <= 4 && out.isNotEmpty()) {
+                val last = out.last()
+                out[out.size - 1] = last.copy(qty = num(w.groupValues[1]), unit = "kg", unitPrice = num(w.groupValues[2]))
+                continue
+            }
             val q = QTY.find(row)
             if (q != null && row.count { it.isLetter() } < 3) {
                 // « 2 x 1,25 » sur sa propre ligne : quantité et prix unitaire de l'article précédent
