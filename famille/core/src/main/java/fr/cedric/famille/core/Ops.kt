@@ -359,6 +359,33 @@ object Ops {
         d.copy(hist = d.hist.filter { it.key != key } + h)
     }
 
+    /** Scan « ajouter » : ajoute l'article, ou +1 s'il est déjà dans la liste. Renvoie la quantité. */
+    fun scanAdd(listId: String, name: String, store: String?): Int {
+        val open = Store.data.value.itemsOf(listId).firstOrNull { !it.checked && norm(it.name) == norm(name) }
+        if (open == null) { addItem(listId, name, stores = listOfNotNull(store)); return 1 }
+        val n = qtyCount(open.qty) + 1
+        saveItem(open.copy(qty = n.toString()))
+        return n
+    }
+
+    /** Retire une unité ajoutée par erreur au scan (supprime l'article à 1). */
+    fun scanRemove(listId: String, name: String) {
+        val open = Store.data.value.itemsOf(listId).firstOrNull { !it.checked && norm(it.name) == norm(name) } ?: return
+        val n = qtyCount(open.qty)
+        if (n <= 1) Store.update { d -> d.withItem(open.id) { it.copy(deleted = true) } }
+        else saveItem(open.copy(qty = (n - 1).toString()))
+    }
+
+    /** Scan « dans le caddie » : coche l'article de la liste (ou l'ajoute coché s'il n'y était pas). */
+    fun scanCheck(listId: String, name: String, store: String?): Boolean {
+        val d0 = Store.data.value
+        val open = d0.itemsOf(listId).firstOrNull { !it.checked && norm(it.name) == norm(name) }
+        if (open != null) { toggle(open.id, store); return true }
+        addItem(listId, name, stores = listOfNotNull(store))
+        Store.data.value.itemsOf(listId).firstOrNull { !it.checked && norm(it.name) == norm(name) }?.let { toggle(it.id, store) }
+        return false
+    }
+
     /** Produits scannés d'une liste, les plus achetés d'abord. */
     fun scannedProducts(d: AppData, listId: String) =
         d.products.filter { it.listId == listId && (it.barcode.isNotBlank() || it.thumb.isNotBlank()) }

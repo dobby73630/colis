@@ -66,7 +66,10 @@ fun isDark(): Boolean {
 
 @Composable
 fun FamilleTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isDark()) Dark else Light, content = content)
+    MaterialTheme(colorScheme = if (isDark()) Dark else Light) {
+        // fond et couleur de texte pour tous les écrans (sinon texte noir en thème sombre)
+        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background, content = content)
+    }
 }
 
 /** Couleurs des listes : (clair, sombre). */
@@ -80,6 +83,13 @@ val LIST_COLORS = listOf(
 )
 
 @Composable
+/** Couleur du bandeau d'une liste : assez foncée pour du texte blanc, en clair comme en sombre. */
+@Composable
+fun listHeaderColor(l: ShopList): Color {
+    val c = LIST_COLORS[l.color.mod(LIST_COLORS.size)].first
+    return if (isDark()) androidx.compose.ui.graphics.lerp(c, Color.Black, 0.28f) else c
+}
+
 fun listColor(l: ShopList): Color {
     val c = LIST_COLORS[l.color.mod(LIST_COLORS.size)]
     return if (isDark()) c.second else c.first

@@ -21,8 +21,8 @@ android {
         applicationId = "fr.cedric.famille"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.20"
+        versionCode = 21
+        versionName = "0.21"
     }
 
     signingConfigs {
@@ -81,6 +81,9 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // Codes-barres (photo du produit -> Open Food Facts)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
     // Rappel près d'un magasin (zones géographiques)
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // Widget écran d'accueil

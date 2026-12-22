@@ -176,7 +176,12 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
                                 }
                                 Column(
                                     Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSel) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                        .background(when {
+                                            isSel -> MaterialTheme.colorScheme.primary
+                                            holiday != null && inMonth -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                                            isToday -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> androidx.compose.ui.graphics.Color.Transparent
+                                        })
                                         .clickable {
                                             selected = if (isSel) null else day
                                             if (!inMonth) month = YearMonth.from(day)
@@ -204,11 +209,24 @@ fun AgendaScreen(modifier: Modifier, onSettings: () -> Unit) {
             }
             val feries = fr.cedric.famille.core.joursFeries(month.year).filter { (k, _) ->
                 if (selected != null) k == selected else YearMonth.from(k) == month }
-            if (feries.isNotEmpty()) item {
-                Text(feries.entries.joinToString("  ·  ") { (k, v) -> k.format(DateTimeFormatter.ofPattern("EEE d", FR)) + " : " + v + " (férié)" },
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            items(feries.entries.toList(), key = { "ferie" + it.key }) { (k, v) ->
+                val past = k.isBefore(today)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = if (past) 0.25f else 0.55f))
+                        .clickable { selected = k }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("🇫🇷", fontSize = 18.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(v, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("Jour férié", fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f))
+                    }
+                    Text(k.format(DateTimeFormatter.ofPattern("EEE d MMM", FR)), fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
             }
-            if (occ.isEmpty()) item {
+            if (occ.isEmpty() && feries.isEmpty()) item {
                 Text(if (selected != null) "Rien ce jour-là." else "Aucun rendez-vous.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
             }

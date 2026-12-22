@@ -39,6 +39,10 @@ class ScreensTest {
         Ops.saveScanned("bio", "Chocolat noir 70 %", "3229820129488", "", "D")
         Ops.saveScanned("bio", "Biscuits épeautre", "3380380081234", "", "C")
         Store.data.value.items.firstOrNull { it.name.startsWith("Yaourt") }?.let { Ops.toggle(it.id, null) }
+        Store.me = "u1"
+        val now = java.time.LocalDate.now()
+        Ops.saveEvent(Event(title = "Dentiste Félix", start = now.plusDays(2).atTime(14, 30).toMs(), assignee = "u1", createdBy = "u1", reminders = listOf(60)))
+        Ops.saveEvent(Event(title = "Repas chez les grands-parents", start = now.plusDays(3).atStartOfDay().toMs(), allDay = true, assignee = "both", createdBy = "u1", color = 2))
         listOf("Yaourt nature x4", "Bananes", "Coca zéro 1,5 L", "Lessive").forEach { Ops.addItem("super", it) }
     }
 
@@ -58,6 +62,21 @@ class ScreensTest {
         androidx.compose.material3.Surface {
             BasketContent(d, d.lists.first { it.id == "bio" }, its.filter { !it.checked }, its.filter { it.checked }, 25.0) {}
         }
+    }
+    @Test fun ongletListes() = shot("0_onglet_listes") { Root("lists") }
+    @Test fun ongletAgenda() = shot("8_agenda") { Root("agenda") }
+    @Test fun ongletTickets() = shot("9_tickets") { Root("tickets") }
+    @Test fun rayons() = shot("10_rayons") { RayonsScreen("bio", "Satoriz", {}) }
+    @Test fun recurrents() = shot("11_recurrents") { RecurringScreen({}) }
+    @Test fun repas() = shot("12_repas") { MealsScreen({}) }
+    @Test fun etat() = shot("13_etat_synchro") { StatusScreen({}) }
+    @Test fun scanContinu() = shot("14_scan_continu") {
+        LiveScanContent("bio", "Satoriz", camera = false, onClose = {}, initial = listOf(
+            ScanEntry("3760020507350", "Lait d'avoine", "", "B", "Dans la liste · quantité 2", 2),
+            ScanEntry("3229820129488", "Chocolat noir 70 %", "", "D", "Ajouté à la liste"),
+            ScanEntry("2000000000001", status = "Inconnu · toucher pour le nommer", unknown = true),
+            ScanEntry("3017620422003"),
+        ))
     }
     @Test fun produits() = shot("4_produits") { ProductsScreen({}) }
     @Test fun reglages() = shot("5_reglages") { SettingsScreen({}, {}) }

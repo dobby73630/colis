@@ -96,6 +96,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
     val scope = rememberCoroutineScope()
     val list = d.list(listId) ?: run { onBack(); return }
     val color = listColor(list)
+    val header = listHeaderColor(list)
     // TextFieldValue : permet de vider vraiment le champ, même si le clavier a un mot « en cours »
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     val input = field.text
@@ -124,6 +125,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         onDispose { view.keepScreenOn = false }
     }
     var scanUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var liveScan by remember { mutableStateOf(false) }
     var unknownCode by remember { mutableStateOf<Pair<String, android.net.Uri>?>(null) }
     val scanCam = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
         val u = scanUri
@@ -196,10 +198,16 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
         topBar = {
-            Column(Modifier.background(color).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
+            Column(Modifier.background(header).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Retour", tint = Color.White) }
-                    Text(list.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+                    Text(list.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!list.isTodo) Text(
+                        "Scanner", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.2f))
+                            .clickable { liveScan = true }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu", tint = Color.White) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -216,7 +224,8 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                                     text = { Text(if (shopMode) "Quitter le mode courses" else "Mode courses (écran allumé, gros texte)") },
                                     onClick = { menu = false; shopMode = !shopMode },
                                 )
-                                DropdownMenuItem(text = { Text("Scanner un code-barres") }, onClick = {
+                                DropdownMenuItem(text = { Text("Scan continu (façon caisse)") }, onClick = { menu = false; liveScan = true })
+                                DropdownMenuItem(text = { Text("Scanner avec une photo") }, onClick = {
                                     menu = false
                                     val f = java.io.File(java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }, "code.jpg")
                                     val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
@@ -275,7 +284,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                             val n = all.count { !it.checked && it.inStore(st) }
                             Text(
                                 (st ?: "Tous") + " ($n)",
-                                color = if (sel) color else Color.White,
+                                color = if (sel) header else Color.White,
                                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                                 modifier = Modifier.clip(RoundedCornerShape(18.dp))
                                     .background(if (sel) Color.White else Color.White.copy(alpha = 0.18f))
@@ -383,6 +392,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         }
     }
 
+    if (liveScan) LiveScanScreen(listId, tab, onClose = { liveScan = false })
     unknownCode?.let { (code, uri) ->
         var nm by remember(code) { mutableStateOf("") }
         AlertDialog(
