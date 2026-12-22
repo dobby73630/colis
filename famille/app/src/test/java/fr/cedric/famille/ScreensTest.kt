@@ -3,14 +3,11 @@ package fr.cedric.famille
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import fr.cedric.famille.core.*
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -23,8 +20,6 @@ class TestApp : Application()
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi", application = TestApp::class)
 class ScreensTest {
-    @get:Rule val rule = createComposeRule()
-
     companion object { var seeded = false }
 
     @Before fun seed() {
@@ -50,9 +45,7 @@ class ScreensTest {
     private fun shot(name: String, content: @Composable () -> Unit) {
         for (theme in listOf("light", "dark")) {
             Store.themeFlow.value = theme
-            rule.setContent { FamilleTheme { content() } }
-            rule.waitForIdle()
-            rule.onRoot().captureRoboImage("build/outputs/roborazzi/${name}_$theme.png")
+            captureRoboImage("build/outputs/roborazzi/${name}_$theme.png") { FamilleTheme { content() } }
         }
     }
 

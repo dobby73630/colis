@@ -36,14 +36,16 @@ jobs:
         continue-on-error: true
         run: ./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true --no-daemon --stacktrace
 
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: captures
-          path: |
-            famille/app/build/outputs/roborazzi/
-            famille/app/build/reports/tests/
-          if-no-files-found: ignore
+      - name: Publier les captures
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p cap && cp -r app/build/outputs/roborazzi cap/ 2>/dev/null || true
+          cp -r app/build/test-results cap/ 2>/dev/null || true
+          (cd cap && zip -qr ../captures.zip .)
+          gh release view famille-captures >/dev/null 2>&1 || gh release create famille-captures --prerelease --latest=false -t "Famille captures" -n "Captures d'écran automatiques"
+          gh release upload famille-captures captures.zip --clobber
 
       - name: Renommer les APK
         id: apk

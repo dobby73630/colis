@@ -137,7 +137,7 @@ object ReceiptParser {
             val row = raw.trim().replace(Regex("\\s+"), " ")
             val n = norm(row)
             val w = WEIGHT.find(row)
-            if (w != null && row.count { it.isLetter() } <= 4 && out.isNotEmpty()) {
+            if (w != null && row.count { it.isLetter() } <= 6 && out.isNotEmpty()) {
                 val last = out.last()
                 out[out.size - 1] = last.copy(qty = num(w.groupValues[1]), unit = "kg", unitPrice = num(w.groupValues[2]))
                 continue
