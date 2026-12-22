@@ -45,6 +45,11 @@ fun BasketSheet(
     d: AppData, list: ShopList, open: List<Item>, done: List<Item>, budget: Double,
     onBudget: (Double) -> Unit, onClose: () -> Unit,
 ) {
+    ModalBottomSheet(onDismissRequest = onClose) { BasketContent(d, list, open, done, budget, onBudget) }
+}
+
+@Composable
+fun BasketContent(d: AppData, list: ShopList, open: List<Item>, done: List<Item>, budget: Double, onBudget: (Double) -> Unit) {
     val all = open + done
     fun est(it: Item) = d.priceOf(list.id, it.name, it.stores.singleOrNull())?.let { p -> p * Ops.qtyCount(it.qty) }
     val total = all.sumOf { est(it) ?: 0.0 }
@@ -53,7 +58,7 @@ fun BasketSheet(
     var budgetTxt by remember { mutableStateOf(if (budget > 0) formatPrice(budget) else "") }
     val cmp = if (list.stores.size >= 2) Basket.compare(d, list, all) else emptyList()
 
-    ModalBottomSheet(onDismissRequest = onClose) {
+    run {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Text("Panier ${list.name}", fontSize = 20.sp, fontWeight = FontWeight.Bold)

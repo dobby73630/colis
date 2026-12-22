@@ -55,7 +55,9 @@ class ScreensTest {
     @Test fun panier() = shot("7_panier") {
         val d = Store.data.value
         val its = d.items.filter { it.listId == "bio" && !it.deleted }
-        BasketSheet(d, d.lists.first { it.id == "bio" }, its.filter { !it.checked }, its.filter { it.checked }, 25.0, {}, {})
+        androidx.compose.material3.Surface {
+            BasketContent(d, d.lists.first { it.id == "bio" }, its.filter { !it.checked }, its.filter { it.checked }, 25.0) {}
+        }
     }
     @Test fun produits() = shot("4_produits") { ProductsScreen({}) }
     @Test fun reglages() = shot("5_reglages") { SettingsScreen({}, {}) }
