@@ -82,7 +82,6 @@ val LIST_COLORS = listOf(
     Color(0xFFB0306A) to Color(0xFFF08DB8), // rose
 )
 
-@Composable
 /** Couleur du bandeau d'une liste : assez foncée pour du texte blanc, en clair comme en sombre. */
 @Composable
 fun listHeaderColor(l: ShopList): Color {
@@ -90,6 +89,7 @@ fun listHeaderColor(l: ShopList): Color {
     return if (isDark()) androidx.compose.ui.graphics.lerp(c, Color.Black, 0.28f) else c
 }
 
+@Composable
 fun listColor(l: ShopList): Color {
     val c = LIST_COLORS[l.color.mod(LIST_COLORS.size)]
     return if (isDark()) c.second else c.first
