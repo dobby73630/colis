@@ -52,6 +52,11 @@ class ScreensTest {
     @Test fun accueil() = shot("1_accueil") { HomeScreen(Modifier, {}, {}, {}) }
     @Test fun listeBio() = shot("2_liste_bio") { ListScreen("bio", {}) }
     @Test fun listeSuper() = shot("3_liste_super") { ListScreen("super", {}) }
+    @Test fun panier() = shot("7_panier") {
+        val d = Store.data.value
+        val its = d.items.filter { it.listId == "bio" && !it.deleted }
+        BasketSheet(d, d.lists.first { it.id == "bio" }, its.filter { !it.checked }, its.filter { it.checked }, 25.0, {}, {})
+    }
     @Test fun produits() = shot("4_produits") { ProductsScreen({}) }
     @Test fun reglages() = shot("5_reglages") { SettingsScreen({}, {}) }
     @Test fun budget() = shot("6_budget") { BudgetScreen({}) }

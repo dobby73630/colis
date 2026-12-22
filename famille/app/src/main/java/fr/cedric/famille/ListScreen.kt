@@ -439,6 +439,8 @@ private fun ScannedTile(h: fr.cedric.famille.core.Hist, inList: Boolean, onClick
     ) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             if (h.thumb.isNotBlank()) PhotoThumb(h.thumb, 56) else Text(h.name.take(1), fontWeight = FontWeight.Bold)
+            if (inList) Icon(Icons.Default.Check, "Déjà dans la liste", tint = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).size(18.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary).padding(2.dp))
             if (h.nutri.isNotBlank()) Text(h.nutri, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
                 modifier = Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(4.dp)).background(nutriColor(h.nutri)).padding(horizontal = 4.dp))
         }
