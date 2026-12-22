@@ -88,7 +88,7 @@ fun BudgetScreen(onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("~" + euros(total), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(euros(total), fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     if (budget > 0) {
                         val r = (total / budget).toFloat().coerceIn(0f, 1f)
                         Bar(r, if (total > budget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -121,7 +121,7 @@ fun BudgetScreen(onBack: () -> Unit) {
         if (byPlace.isNotEmpty()) item { Text("Par magasin", fontWeight = FontWeight.Bold) }
         items(byPlace) { (place, v) ->
             Column {
-                Row { Text(place, modifier = Modifier.weight(1f)); Text("~" + euros(v), fontWeight = FontWeight.SemiBold) }
+                Row { Text(place, modifier = Modifier.weight(1f)); Text(euros(v), fontWeight = FontWeight.SemiBold) }
                 Bar((v / total.coerceAtLeast(1.0)).toFloat(), MaterialTheme.colorScheme.secondary)
             }
         }
@@ -187,7 +187,7 @@ object BudgetAlert {
                 prefs.edit().putBoolean(key, true).putBoolean("$m-80", true).apply()
                 Notifs.show(ctx, ("budget$key").hashCode(), Notifs.CH_SHOP,
                     if (level == 100) "Budget courses dépassé" else "80 % du budget courses atteint",
-                    "~${euros(total)} dépensés ce mois-ci sur ${euros(b)}", tab = "lists")
+                    "${euros(total)} dépensés ce mois-ci sur ${euros(b)}", tab = "lists")
                 return
             }
         }

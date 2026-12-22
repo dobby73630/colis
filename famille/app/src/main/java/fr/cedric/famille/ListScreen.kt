@@ -266,7 +266,7 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
                 if (!list.isTodo && (open.isNotEmpty() || done.isNotEmpty())) {
                     val over = basketBudget > 0 && spent + left > basketBudget
                     Text(
-                        (if (spent > 0 || left > 0) "Dépensé ~${euros(spent)} · Reste ~${euros(left)}" else "Panier") +
+                        (if (spent > 0 || left > 0) "Pris ${euros(spent)} · Reste ${euros(left)}" else "Panier") +
                             (if (noPrice > 0) " · $noPrice sans prix" else "") +
                             (if (basketBudget > 0) " / ${euros(basketBudget)}" + (if (over) " ⚠" else "") else "") + "  ›",
                         color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,

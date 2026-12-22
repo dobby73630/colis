@@ -85,7 +85,8 @@ fun MealsScreen(onBack: () -> Unit) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(day.format(DateTimeFormatter.ofPattern("EEEE d", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
+                        Text(day.format(DateTimeFormatter.ofPattern("EEEE d", Locale.FRENCH)).replaceFirstChar { it.uppercase() } +
+                            (fr.cedric.famille.core.joursFeries(day.year)[day]?.let { " · $it" } ?: ""),
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         IconButton(onClick = { planDay = day }) { Icon(Icons.Default.Add, "Ajouter un repas") }
                     }

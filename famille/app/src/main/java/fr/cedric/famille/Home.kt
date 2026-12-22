@@ -210,7 +210,7 @@ fun HomeScreen(modifier: Modifier, onOpen: (String) -> Unit, onSettings: () -> U
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.padding(14.dp)) {
                         Text("Dépenses", fontWeight = FontWeight.SemiBold)
-                        Text("~" + fr.cedric.famille.core.euros(spent) + " ce mois" +
+                        Text(fr.cedric.famille.core.euros(spent) + " ce mois" +
                             (if (d.shared.budget > 0) " / " + fr.cedric.famille.core.euros(d.shared.budget) else ""),
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -283,11 +283,26 @@ fun NamesDialog(onDismiss: () -> Unit) {
 private fun UpcomingEvents(d: AppData) {
     val now = LocalDateTime.now()
     val occ = occurrences(d.events, now.minusHours(1), now.plusDays(14)).take(3)
-    if (occ.isEmpty()) return
+    val today = now.toLocalDate()
+    val holidays = (fr.cedric.famille.core.joursFeries(today.year) + fr.cedric.famille.core.joursFeries(today.year + 1))
+        .filter { !it.key.isBefore(today) && it.key.isBefore(today.plusDays(15)) }
+    if (occ.isEmpty() && holidays.isEmpty()) return
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Spacer(Modifier.height(6.dp))
         Text("Prochains rendez-vous", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        holidays.forEach { (day, name) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🇫🇷", fontSize = 16.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("$name (férié)", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+                Text(if (day == today) "aujourd'hui" else day.format(fmt), fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
         occ.forEach { o ->
             Card(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),

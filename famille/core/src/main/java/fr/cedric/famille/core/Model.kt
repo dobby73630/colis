@@ -491,4 +491,5 @@ fun periodLabel(days: Int): String = when {
 }
 
 /** Montant arrondi à l'euro supérieur. */
-fun euros(v: Double): String = "${kotlin.math.ceil(v - 0.001).toLong()} €"
+fun euros(v: Double): String =
+    if (kotlin.math.abs(v) >= 1000) "${kotlin.math.round(v).toLong()} €" else String.format(java.util.Locale.FRENCH, "%.2f €", v)
