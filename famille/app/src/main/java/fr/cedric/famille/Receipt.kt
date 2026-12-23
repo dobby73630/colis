@@ -561,11 +561,13 @@ fun ReceiptScreen(modifier: Modifier, demo: Pair<Bitmap, List<OcrRow>>? = null) 
                                 l.product == null -> "→ choisir un produit"
                                 l.known -> "→ ${l.product}"
                                 l.keep -> "→ ${l.product} (nouveau)"
-                                else -> "→ ${l.product} ? coche pour valider"
+                                else -> "→ ${l.product} ?"
                             },
                             fontWeight = FontWeight.SemiBold,
                             color = if (l.product == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
+                        if (!l.keep && l.product != null) Text("Suggestion : coche la case pour valider", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary)
                     }
                     var txt by remember(l.label, i) { mutableStateOf(formatPrice(l.price)) }
                     OutlinedTextField(
