@@ -78,6 +78,7 @@ class ScreensTest {
             ScanEntry("3017620422003"),
         ))
     }
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
     @Test fun ticketColonnes() {
         val lines = listOf("1" to ("OEUFS AU LAIT BREBIS 2X *" to "2.03"), "" to ("Remise de -30.00% sur 2.90 Eur" to ""),
             "4" to ("PUREE POMME DE TERRE FL *" to "10.80"), "" to ("4 x 2.70 Eur" to ""),
