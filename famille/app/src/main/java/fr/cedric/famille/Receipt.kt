@@ -390,12 +390,13 @@ fun ReceiptScreen(modifier: Modifier, demo: Pair<Bitmap, List<OcrRow>>? = null) 
         lines.clear()
         parsed.forEach { p ->
             val m = ReceiptParser.match(p.label, prods, cat)
-            lines += ReceiptLine(p.label, p.unitPrice, m?.first, m?.second == true, keep = m != null, qty = p.qty, unit = p.unit, total = p.total)
+            lines += ReceiptLine(p.label, p.unitPrice, m?.first, m?.second == true, keep = m?.second == true, qty = p.qty, unit = p.unit, total = p.total)
         }
         msg = if (allRows.isEmpty()) msg
             else if (parsed.isEmpty()) (if (colMode) "Aucun article lu : vérifie que la colonne « Prix total » tombe bien sur les prix."
                 else "Aucune ligne « article + prix » lue. Passe en lecture « Par colonnes » et place les colonnes sur la photo.")
-            else "${parsed.size} articles lus · ${lines.count { it.keep }} associés" +
+            else "${parsed.size} articles lus · ${lines.count { it.keep }} reconnus" +
+                (lines.count { !it.keep && it.product != null }.takeIf { it > 0 }?.let { " · $it suggestions à cocher" } ?: "") +
                 (if (colMode) " · colonnes retenues pour ${store ?: list?.name ?: "ce magasin"}" else "") +
                 ". Vérifie avant d'enregistrer."
     }
@@ -559,7 +560,8 @@ fun ReceiptScreen(modifier: Modifier, demo: Pair<Bitmap, List<OcrRow>>? = null) 
                             when {
                                 l.product == null -> "→ choisir un produit"
                                 l.known -> "→ ${l.product}"
-                                else -> "→ ${l.product} (nouveau)"
+                                l.keep -> "→ ${l.product} (nouveau)"
+                                else -> "→ ${l.product} ? coche pour valider"
                             },
                             fontWeight = FontWeight.SemiBold,
                             color = if (l.product == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
