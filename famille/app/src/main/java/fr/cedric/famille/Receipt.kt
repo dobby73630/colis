@@ -281,19 +281,20 @@ object ReceiptParser {
         val n = norm(label)
         products.firstOrNull { n in it.aliases }?.let { return it.name to true }
         val lt = n.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        val labelSig = lt.filter { it.length >= 3 && it.any { c -> c.isLetter() } }
+        fun same(p: String, l: String) = (l.length >= 3 && p.startsWith(l)) || (p.length >= 3 && l.startsWith(p)) || p.trimEnd('s') == l.trimEnd('s')
+        /** Ressemblance dans les deux sens : le produit doit couvrir le libellé, et le libellé le produit. */
         fun score(name: String): Double {
             val pt = norm(name).split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in setOf("les", "des", "aux", "avec") }
-            if (pt.isEmpty()) return 0.0
+            if (pt.isEmpty() || labelSig.isEmpty()) return 0.0
             var hit = 0
             var strong = false
-            for (p in pt) {
-                val ok = lt.any { l -> (l.length >= 3 && p.startsWith(l)) || (p.length >= 3 && l.startsWith(p)) || p.trimEnd('s') == l.trimEnd('s') }
-                if (ok) { hit++; if (p.length >= 4) strong = true }
-            }
-            return if (strong) hit.toDouble() / pt.size else 0.0
+            for (p in pt) if (lt.any { l -> same(p, l) }) { hit++; if (p.length >= 4) strong = true }
+            val back = labelSig.count { l -> pt.any { p -> same(p, l) } }.toDouble() / labelSig.size
+            return if (strong && back >= 0.4) hit.toDouble() / pt.size else 0.0
         }
-        products.map { it to score(it.name) }.filter { it.second >= 0.5 }.maxByOrNull { it.second }?.let { return it.first.name to true }
-        catalog.map { it to score(it) }.filter { it.second >= 0.6 }.maxByOrNull { it.second }?.let { return it.first to false }
+        products.map { it to score(it.name) }.filter { it.second >= 0.67 }.maxByOrNull { it.second }?.let { return it.first.name to true }
+        catalog.map { it to score(it) }.filter { it.second >= 0.67 }.maxByOrNull { it.second }?.let { return it.first to false }
         return null
     }
 }
@@ -614,8 +615,10 @@ private fun ProductPicker(d: AppData, listId: String, label: String, onDismiss: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(q, { q = it }, placeholder = { Text("Rechercher un produit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (q.isNotBlank()) TextButton(onClick = { onPick(q.trim().replaceFirstChar { it.uppercase() }, false) }) {
-                    Text("Créer le produit « ${q.trim()} »")
+                val fromLabel = label.lowercase(Locale.FRENCH).replace(Regex("\\s+\\*.*$"), "").trim().replaceFirstChar { it.uppercase() }
+                val newName = q.trim().ifBlank { fromLabel }.replaceFirstChar { it.uppercase() }
+                if (newName.isNotBlank() && newName != "Ligne ajoutée à la main") TextButton(onClick = { onPick(newName, false) }) {
+                    Text("Créer le produit « $newName »")
                 }
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
                     items(res) { (name, known) ->

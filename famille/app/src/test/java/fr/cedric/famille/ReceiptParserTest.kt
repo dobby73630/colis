@@ -126,4 +126,14 @@ class ReceiptParserTest {
         // la disposition se retient et se relit
         assertEquals(tpl.roles, ColTemplate.decode(tpl.encode())!!.roles)
     }
+
+    @Test fun associationPrudente() {
+        val prods = listOf("Lait d'avoine", "Pommes Golden", "Tofu nature", "Yaourt brebis", "Thon au naturel")
+            .map { fr.cedric.famille.core.Hist("bio", it, "", 1, 0L) }
+        assertEquals(null, ReceiptParser.match("OEUFS AU LAIT BREBIS 2X", prods, emptyList()))
+        assertEquals(null, ReceiptParser.match("PUREE POMME DE TERRE FL", prods, emptyList()))
+        assertEquals(null, ReceiptParser.match("BREBIS FLEURS LPAST 25%", prods, emptyList()))
+        assertEquals("Thon au naturel", ReceiptParser.match("THON LISTAO AU NATUREL", prods, emptyList())?.first)
+        assertEquals("Coriandre", ReceiptParser.match("CORIANDRE BOTTE", emptyList(), listOf("Coriandre", "Carottes"))?.first)
+    }
 }
