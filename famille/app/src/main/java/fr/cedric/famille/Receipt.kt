@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -699,7 +700,7 @@ private fun CropBox(
                         (((top + bottom) / 2) * h - with(density) { 20.dp.toPx() }).toInt(),
                     ) }
                     .pointerInput(i) {
-                        androidx.compose.foundation.gestures.detectHorizontalDragGestures(onDragEnd = { onDone() }) { change, dx ->
+                        detectHorizontalDragGestures(onDragEnd = { onDone() }) { change, dx ->
                             change.consume()
                             val cur = curCols?.getOrNull(i) ?: return@detectHorizontalDragGestures
                             onColumn(i, (cur + dx / wpx).coerceIn(0f, 1f))
