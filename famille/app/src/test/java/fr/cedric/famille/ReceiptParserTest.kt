@@ -90,4 +90,40 @@ class ReceiptParserTest {
         one(rows, "NOISETTE CHOC LAIT EQUI").let { assertEquals(29.70, it.unitPrice, 0.001) }
         one(rows, "CORIANDRE BOTTE").let { assertEquals(2.15, it.unitPrice, 0.001) }
     }
+
+    /** Rangée simulée : chaque morceau de texte placé à une position x (fraction de la largeur). */
+    private fun row(y: Float, vararg parts: Pair<Float, String>): OcrRow {
+        val ws = parts.flatMap { (x, t) ->
+            var cx = x
+            t.split(" ").filter { it.isNotBlank() }.map { w -> OcrWord(w, cx, cx + w.length * 0.02f).also { cx += (w.length + 1) * 0.02f } }
+        }
+        return OcrRow(ws, y)
+    }
+
+    @Test fun parColonnes() {
+        // quantité | article | total | code TVA, comme le ticket Biocoop
+        val rows = listOf(
+            row(0.1f, 0.05f to "1", 0.10f to "OEUFS AU LAIT BREBIS 2X *", 0.70f to "2.03", 0.82f to "(02)"),
+            row(0.12f, 0.12f to "Remise de -30.00% sur 2.90 Eur"),
+            row(0.14f, 0.05f to "4", 0.10f to "PURÉE POMME DE TERRE FL *", 0.68f to "10.80", 0.82f to "(02)"),
+            row(0.16f, 0.12f to "4 x 2.70 Eur"),
+            row(0.18f, 0.05f to "1", 0.10f to "BREBIS FLEURS LPAST 25% *", 0.70f to "8.43", 0.82f to "(02)"),
+            row(0.20f, 0.12f to "Qte : 0.280 kg x 30.10 Eur/kg"),
+            row(0.22f, 0.05f to "6", 0.10f to "THON LISTAO AU NATUREL *", 0.68f to "17.94", 0.82f to "(02)"),
+            row(0.24f, 0.12f to "6 x 2.99 Eur"),
+            row(0.26f, 0.05f to "1", 0.10f to "CORIANDRE BOTTE *", 0.70f to "2.15", 0.82f to "(20)"),
+        )
+        val ws = rows.flatMap { it.words }
+        val a = ws.minOf { it.x0 }; val b = ws.maxOf { it.x1 }
+        val f = { x: Float -> (x - a) / (b - a) }
+        val tpl = ColTemplate(listOf(f(0.08f), f(0.66f), f(0.80f)), listOf(ColRole.QTY, ColRole.LABEL, ColRole.TOTAL, ColRole.IGNORE))
+        val p = ReceiptParser.parseColumns(rows, tpl, a, b)
+        assertEquals(p.joinToString { it.label }, 5, p.size)
+        assertEquals(41.35, p.sumOf { it.total }, 0.01)
+        p.first { it.label.startsWith("PURÉE") }.let { assertEquals(4.0, it.qty, 0.001); assertEquals(2.70, it.unitPrice, 0.001) }
+        p.first { it.label.startsWith("BREBIS") }.let { assertEquals("kg", it.unit); assertEquals(30.10, it.unitPrice, 0.001) }
+        p.first { it.label.startsWith("THON") }.let { assertEquals(6.0, it.qty, 0.001); assertEquals(2.99, it.unitPrice, 0.001) }
+        // la disposition se retient et se relit
+        assertEquals(tpl.roles, ColTemplate.decode(tpl.encode())!!.roles)
+    }
 }

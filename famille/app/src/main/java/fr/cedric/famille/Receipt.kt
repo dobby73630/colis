@@ -92,6 +92,36 @@ data class ReceiptLine(
     val qty: Double = 1.0, val unit: String = "", val total: Double = price,
 )
 
+/** Mot lu sur la photo : texte et position horizontale (fractions de la largeur de l'image). */
+data class OcrWord(val t: String, val x0: Float, val x1: Float) { val cx get() = (x0 + x1) / 2 }
+
+/** Rangée de texte du ticket. */
+data class OcrRow(val words: List<OcrWord>, val y: Float) { val text get() = words.joinToString(" ") { it.t } }
+
+/** Rôle d'une colonne du ticket. */
+enum class ColRole(val label: String, val color: Long) {
+    QTY("Quantité", 0xFF3B82F6), LABEL("Article", 0xFF22A06B), UNIT("Prix unitaire", 0xFFE8A317),
+    TOTAL("Prix total", 0xFFE5484D), IGNORE("Ignorer", 0xFF8A8F98);
+    fun next() = entries[(ordinal + 1) % entries.size]
+}
+
+/**
+ * Disposition des colonnes d'un ticket : séparateurs (de 0 à 1 sur la largeur
+ * du texte) et rôle de chaque colonne. Retenue par magasin.
+ */
+data class ColTemplate(val dividers: List<Float>, val roles: List<ColRole>) {
+    fun encode() = dividers.joinToString(",") { "%.4f".format(Locale.US, it) } + "|" + roles.joinToString(",") { it.name }
+    companion object {
+        val DEFAULT = ColTemplate(listOf(0.10f, 0.72f), listOf(ColRole.QTY, ColRole.LABEL, ColRole.TOTAL))
+        fun decode(s: String?): ColTemplate? = runCatching {
+            val (a, b) = s!!.split("|")
+            val d = if (a.isBlank()) emptyList() else a.split(",").map { it.toFloat() }
+            val r = b.split(",").map { ColRole.valueOf(it) }
+            if (r.size == d.size + 1) ColTemplate(d, r) else null
+        }.getOrNull()
+    }
+}
+
 /** Ligne d'article lue sur le ticket. */
 data class Parsed(val label: String, val qty: Double, val unit: String, val unitPrice: Double, val total: Double)
 
@@ -130,6 +160,66 @@ object ReceiptParser {
             if (prev != null && ONLY_PRICES.matches(r) && PRICES.find(prev) == null && prev.count { it.isLetter() } >= 3) {
                 out[out.size - 1] = "$prev ${r.trim()}"
             } else out += r
+        }
+        return out
+    }
+
+    /** Ligne de détail sous un article (« 4 x 2.70 Eur », « Qte : 0.280 kg x 30.10 Eur/kg ») -> article corrigé. */
+    private fun subLine(row: String, last: Parsed): Parsed? {
+        val w = WEIGHT.find(row)
+        if (w != null && letters(row) <= 2) return last.copy(qty = num(w.groupValues[1]), unit = "kg", unitPrice = num(w.groupValues[2]))
+        val q = QTY.find(row)
+        if (q != null && letters(row) < 3) return last.copy(qty = q.groupValues[1].toDouble(), unitPrice = num(q.groupValues[2]))
+        return null
+    }
+
+    private val ANY_PRICE = Regex(P)
+
+    /**
+     * Lecture « par colonnes » : chaque mot est rangé dans la colonne où il se
+     * trouve sur la photo (quantité, article, prix unitaire, prix total).
+     * [minX]..[maxX] = largeur occupée par le texte, à laquelle se rapportent les séparateurs.
+     */
+    fun parseColumns(rows: List<OcrRow>, t: ColTemplate, minX: Float, maxX: Float): List<Parsed> {
+        val w = (maxX - minX).coerceAtLeast(0.01f)
+        val out = mutableListOf<Parsed>()
+        for (r in rows) {
+            val cols = HashMap<ColRole, MutableList<String>>()
+            for (wd in r.words) {
+                val x = (wd.cx - minX) / w
+                val i = t.dividers.count { x > it }
+                cols.getOrPut(t.roles.getOrElse(i) { ColRole.IGNORE }) { mutableListOf() } += wd.t
+            }
+            fun txt(role: ColRole) = cols[role]?.joinToString(" ")?.trim() ?: ""
+            val full = r.text.replace(Regex("\\s+"), " ").trim()
+            var label = txt(ColRole.LABEL).replace(VAT_CODE, "$1")
+            val priceTxt = txt(ColRole.TOTAL).ifBlank { txt(ColRole.UNIT) }.replace(VAT_CODE, "$1")
+            val total = ANY_PRICE.findAll(priceTxt).lastOrNull()?.let { num(it.value) }
+            if (total == null) {
+                // pas de prix dans la colonne : ligne de détail de l'article précédent ?
+                if (out.isNotEmpty()) subLine(full, out.last())?.let { out[out.size - 1] = it }
+                continue
+            }
+            if (SKIP.any { norm(full).contains(it) }) continue
+            var qty: Double? = null
+            var unit = ""
+            Regex("(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*(kg|g)?", RegexOption.IGNORE_CASE).find(txt(ColRole.QTY))?.let {
+                qty = it.groupValues[1].replace(",", ".").toDouble(); unit = it.groupValues[2].lowercase()
+            }
+            if (qty == null) LEAD.find(label)?.takeIf { Regex("[A-Za-zÀ-ÿ]{3}").containsMatchIn(it.groupValues[3]) }?.let {
+                qty = it.groupValues[1].replace(",", ".").toDouble(); unit = it.groupValues[2].lowercase(); label = it.groupValues[3]
+            }
+            label = label.replace(Regex("^\\d{6,}\\s*"), "").trim('*', '-', '.', ':', ' ')
+            if (label.count { it.isLetter() } < 3) {
+                if (out.isNotEmpty()) subLine(full, out.last())?.let { out[out.size - 1] = it }
+                continue
+            }
+            val q = qty
+            val up = ANY_PRICE.find(txt(ColRole.UNIT).takeIf { cols.containsKey(ColRole.TOTAL) } ?: "")?.let { num(it.value) }
+                ?: if (q != null && q > 1 && unit != "kg" && unit != "g") total / q else total
+            if (up <= 0 || up > 500) continue
+            val qk = if (unit == "g") q?.div(1000) else q
+            out += Parsed(label, qk ?: Math.round(total / up * 1000) / 1000.0, if (unit == "g") "kg" else unit, up, total)
         }
         return out
     }
@@ -226,14 +316,17 @@ private fun decode(ctx: Context, uri: Uri, max: Int = 2200): Bitmap {
     return bmp
 }
 
-/** Reconnaissance du texte (sur le téléphone, sans internet) puis regroupement par rangée. */
-private suspend fun ocrRows(bmp: Bitmap): List<Pair<String, Float>> {
+/** Reconnaissance du texte (sur le téléphone, sans internet) puis regroupement par rangée, mot par mot. */
+private suspend fun ocrRows(bmp: Bitmap): List<OcrRow> {
     val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     val text = rec.process(InputImage.fromBitmap(bmp, 0)).await()
-    data class L(val t: String, val cy: Float, val h: Float, val x: Int)
+    data class L(val words: List<OcrWord>, val cy: Float, val h: Float)
+    val wf = bmp.width.toFloat()
     val lines = text.textBlocks.flatMap { b -> b.lines }.mapNotNull { l ->
         val r = l.boundingBox ?: return@mapNotNull null
-        L(l.text, r.exactCenterY(), r.height().toFloat(), r.left)
+        val ws = l.elements.mapNotNull { e -> e.boundingBox?.let { bb -> OcrWord(e.text, bb.left / wf, bb.right / wf) } }
+            .ifEmpty { listOf(OcrWord(l.text, r.left / wf, r.right / wf)) }
+        L(ws, r.exactCenterY(), r.height().toFloat())
     }.sortedBy { it.cy }
     val rows = mutableListOf<MutableList<L>>()
     for (l in lines) {
@@ -241,13 +334,13 @@ private suspend fun ocrRows(bmp: Bitmap): List<Pair<String, Float>> {
         if (last != null && kotlin.math.abs(last.map { it.cy }.average() - l.cy) < l.h * 0.75) last += l else rows += mutableListOf(l)
     }
     rec.close()
-    return rows.map { r -> r.sortedBy { it.x }.joinToString(" ") { it.t } to (r.map { it.cy }.average().toFloat() / bmp.height) }
+    return rows.map { r -> OcrRow(r.flatMap { it.words }.sortedBy { it.x0 }, r.map { it.cy }.average().toFloat() / bmp.height) }
 }
 
 /** Onglet « Tickets » : photo du ticket de caisse -> prix des produits, par magasin. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReceiptScreen(modifier: Modifier) {
+fun ReceiptScreen(modifier: Modifier, demo: Pair<Bitmap, List<OcrRow>>? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val d by Store.data.collectAsState()
@@ -260,7 +353,12 @@ fun ReceiptScreen(modifier: Modifier) {
     var picking by remember { mutableStateOf<Int?>(null) }
     var raw by remember { mutableStateOf<List<String>>(emptyList()) }
     var shot by remember { mutableStateOf<Bitmap?>(null) }
-    var allRows by remember { mutableStateOf<List<Pair<String, Float>>>(emptyList()) }
+    var allRows by remember { mutableStateOf<List<OcrRow>>(emptyList()) }
+    val tprefs = remember { ctx.getSharedPreferences("tickets", Context.MODE_PRIVATE) }
+    var colMode by remember { mutableStateOf(false) }
+    var tpl by remember { mutableStateOf(ColTemplate.DEFAULT) }
+    var tplSaved by remember { mutableStateOf(false) }
+    fun tplKey() = "tpl_" + listId + "|" + (store ?: "")
     var top by remember { mutableStateOf(0f) }
     var bottom by remember { mutableStateOf(1f) }
     var showRaw by remember { mutableStateOf(false) }
@@ -268,10 +366,22 @@ fun ReceiptScreen(modifier: Modifier) {
     if (list != null && list.stores.size == 1) store = list.stores.first()
 
     /** Lignes d'articles de la zone choisie (entre les deux barres). */
+    fun zoneRows() = allRows.filter { it.y in top..bottom }
+    fun extent(): Pair<Float, Float> {
+        val ws = zoneRows().flatMap { it.words }
+        return (ws.minOfOrNull { it.x0 } ?: 0f) to (ws.maxOfOrNull { it.x1 } ?: 1f)
+    }
+
     fun applyZone() {
-        val rows = allRows.filter { it.second in top..bottom }.map { it.first }
+        val zr = zoneRows()
+        val rows = zr.map { it.text }
         raw = rows
-        val parsed = ReceiptParser.parse(rows)
+        val parsed = if (colMode) {
+            val (a, b) = extent()
+            tprefs.edit().putString(tplKey(), tpl.encode()).apply()
+            tplSaved = true
+            ReceiptParser.parseColumns(zr, tpl, a, b)
+        } else ReceiptParser.parse(rows)
         val dd = Store.data.value
         val prods = dd.products.filter { it.listId == listId }
         val cat = Catalog.products(dd.list(listId)?.type ?: "")
@@ -281,8 +391,11 @@ fun ReceiptScreen(modifier: Modifier) {
             lines += ReceiptLine(p.label, p.unitPrice, m?.first, m?.second == true, keep = m != null, qty = p.qty, unit = p.unit, total = p.total)
         }
         msg = if (allRows.isEmpty()) msg
-            else if (parsed.isEmpty()) "Aucune ligne « article + prix » dans la zone choisie. Agrandis la zone, ou appuie sur « Voir le texte lu »."
-            else "${parsed.size} articles lus · ${lines.count { it.keep }} associés. Vérifie quantités et prix unitaires avant d'enregistrer."
+            else if (parsed.isEmpty()) (if (colMode) "Aucun article lu : vérifie que la colonne « Prix total » tombe bien sur les prix."
+                else "Aucune ligne « article + prix » lue. Passe en lecture « Par colonnes » et place les colonnes sur la photo.")
+            else "${parsed.size} articles lus · ${lines.count { it.keep }} associés" +
+                (if (colMode) " · colonnes retenues pour ${store ?: list?.name ?: "ce magasin"}" else "") +
+                ". Vérifie avant d'enregistrer."
     }
 
     fun analyse(uri: Uri) {
@@ -293,10 +406,12 @@ fun ReceiptScreen(modifier: Modifier) {
                 val rr = kotlinx.coroutines.withTimeout(60_000) { ocrRows(bmp) }
                 shot = bmp
                 allRows = rr
+                // disposition déjà retenue pour ce magasin ?
+                ColTemplate.decode(tprefs.getString(tplKey(), null))?.let { tpl = it; colMode = true }
                 // zone de départ : de la 1re à la dernière ligne d'article reconnue
-                val hits = rr.filter { ReceiptParser.parse(listOf(it.first)).isNotEmpty() }
-                top = ((hits.firstOrNull()?.second ?: 0f) - 0.015f).coerceAtLeast(0f)
-                bottom = ((hits.lastOrNull()?.second ?: 1f) + 0.015f).coerceAtMost(1f)
+                val hits = rr.filter { ReceiptParser.parse(listOf(it.text)).isNotEmpty() }
+                top = ((hits.firstOrNull()?.y ?: 0f) - 0.015f).coerceAtLeast(0f)
+                bottom = ((hits.lastOrNull()?.y ?: 1f) + 0.015f).coerceAtMost(1f)
                 applyZone()
                 if (rr.isEmpty()) msg = "Aucun texte lu : photo trop floue ou trop sombre ? Reprends-la bien à plat, avec de la lumière."
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -304,6 +419,19 @@ fun ReceiptScreen(modifier: Modifier) {
             } catch (e: Exception) {
                 msg = "Lecture impossible : ${e.message}"
             } finally { busy = false }
+        }
+    }
+
+    // aperçu pour les captures d'écran automatiques
+    androidx.compose.runtime.LaunchedEffect(demo) {
+        demo?.let { (b, r) -> shot = b; allRows = r; colMode = true; top = 0.05f; bottom = 0.6f; applyZone() }
+    }
+
+    // changement de magasin après la photo : reprendre sa disposition de colonnes
+    androidx.compose.runtime.LaunchedEffect(listId, store) {
+        if (allRows.isNotEmpty()) {
+            ColTemplate.decode(tprefs.getString(tplKey(), null))?.let { tpl = it; colMode = true }
+            applyZone()
         }
     }
 
@@ -349,10 +477,59 @@ fun ReceiptScreen(modifier: Modifier) {
         if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Text("  Lecture du ticket…") } }
         shot?.let { b ->
             item {
-                Text("Zone des articles", fontWeight = FontWeight.SemiBold)
-                Text("Fais glisser les deux barres vertes pour encadrer seulement les lignes d'articles (sans l'en-tête ni le total).",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                CropBox(b, top, bottom, onChange = { t, bo -> top = t; bottom = bo }, onDone = { applyZone() })
+                Text("Lecture", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(!colMode, { colMode = false; applyZone() }, label = { Text("Automatique") })
+                    FilterChip(colMode, { colMode = true; applyZone() }, label = { Text("Par colonnes") })
+                }
+                Text(
+                    if (colMode) "Barres vertes : haut et bas des articles. Ronds blancs : glisse-les pour séparer les colonnes. " +
+                        "Touche une étiquette de couleur pour changer le rôle de la colonne. La disposition est retenue pour ce magasin."
+                    else "Fais glisser les deux barres vertes pour encadrer seulement les lignes d'articles (sans l'en-tête ni le total).",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val (ea, eb) = extent()
+                CropBox(
+                    b, top, bottom, onChange = { t, bo -> top = t; bottom = bo }, onDone = { applyZone() },
+                    columns = if (colMode) tpl.dividers.map { ea + it * (eb - ea) } else null,
+                    roles = tpl.roles,
+                    onColumn = { i, abs ->
+                        val dn = ((abs - ea) / (eb - ea).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                        val lo = tpl.dividers.getOrNull(i - 1)?.plus(0.02f) ?: 0f
+                        val hi = tpl.dividers.getOrNull(i + 1)?.minus(0.02f) ?: 1f
+                        tpl = tpl.copy(dividers = tpl.dividers.toMutableList().also { it[i] = dn.coerceIn(lo, hi) })
+                    },
+                )
+                if (colMode) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 8.dp)) {
+                        tpl.roles.forEachIndexed { i, r ->
+                            Text(
+                                "${i + 1}. ${r.label}", color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Color(r.color))
+                                    .clickable { tpl = tpl.copy(roles = tpl.roles.toMutableList().also { it[i] = r.next() }); applyZone() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        TextButton(enabled = tpl.roles.size < 6, onClick = {
+                            // coupe la colonne la plus large en deux
+                            val bounds = listOf(0f) + tpl.dividers + listOf(1f)
+                            val i = (0 until bounds.size - 1).maxBy { bounds[it + 1] - bounds[it] }
+                            val mid = (bounds[i] + bounds[i + 1]) / 2
+                            tpl = ColTemplate(
+                                tpl.dividers.toMutableList().also { it.add(i, mid) },
+                                tpl.roles.toMutableList().also { it.add(i + 1, ColRole.IGNORE) },
+                            )
+                            applyZone()
+                        }) { Text("+ Colonne") }
+                        TextButton(enabled = tpl.roles.size > 2, onClick = {
+                            tpl = ColTemplate(tpl.dividers.dropLast(1), tpl.roles.dropLast(1)); applyZone()
+                        }) { Text("− Colonne") }
+                        TextButton(onClick = { tpl = ColTemplate.DEFAULT; applyZone() }) { Text("Réinitialiser") }
+                    }
+                }
             }
         }
         if (msg.isNotBlank()) item { Text(msg, fontSize = 13.sp) }
@@ -395,10 +572,16 @@ fun ReceiptScreen(modifier: Modifier) {
                 }
             }
         }
+        if (shot != null) item {
+            TextButton(onClick = {
+                lines += ReceiptLine("Ligne ajoutée à la main", 0.0, null, known = false, keep = false)
+                picking = lines.size - 1
+            }) { Text("+ Ajouter une ligne oubliée") }
+        }
         if (lines.any { it.keep && it.product != null }) item {
-            val n = lines.count { it.keep && it.product != null }
+            val n = lines.count { it.keep && it.product != null && it.price > 0 }
             Button(onClick = {
-                lines.filter { it.keep && it.product != null }.forEach {
+                lines.filter { it.keep && it.product != null && it.price > 0 }.forEach {
                     Ops.setPrice(listId, it.product!!, it.price, store, alias = it.label)
                 }
                 msg = "$n prix enregistrés" + (store?.let { " pour $it" } ?: "") + "."
@@ -452,7 +635,12 @@ private fun ProductPicker(d: AppData, listId: String, label: String, onDismiss: 
 
 /** Photo du ticket avec deux barres à faire glisser pour délimiter la zone des articles. */
 @Composable
-private fun CropBox(b: Bitmap, top: Float, bottom: Float, onChange: (Float, Float) -> Unit, onDone: () -> Unit) {
+private fun CropBox(
+    b: Bitmap, top: Float, bottom: Float, onChange: (Float, Float) -> Unit, onDone: () -> Unit,
+    columns: List<Float>? = null, roles: List<ColRole> = emptyList(), onColumn: (Int, Float) -> Unit = { _, _ -> },
+) {
+    var wpx by remember { mutableStateOf(1f) }
+    val curCols by androidx.compose.runtime.rememberUpdatedState(columns)
     val img = remember(b) { b.asImageBitmap() }
     var h by remember { mutableStateOf(1f) }
     val curTop by androidx.compose.runtime.rememberUpdatedState(top)
@@ -461,7 +649,7 @@ private fun CropBox(b: Bitmap, top: Float, bottom: Float, onChange: (Float, Floa
     val dim = androidx.compose.ui.graphics.Color(0x99000000)
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxWidth().aspectRatio(b.width.toFloat() / b.height)
-            .onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f) },
+            .onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f); wpx = it.width.toFloat().coerceAtLeast(1f) },
     ) {
         Image(img, "Ticket", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
         // zones grisées hors sélection
@@ -469,6 +657,18 @@ private fun CropBox(b: Bitmap, top: Float, bottom: Float, onChange: (Float, Floa
             drawRect(dim, size = androidx.compose.ui.geometry.Size(size.width, size.height * top))
             drawRect(dim, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * bottom),
                 size = androidx.compose.ui.geometry.Size(size.width, size.height * (1 - bottom)))
+            if (columns != null) {
+                val bounds = listOf(0f) + columns + listOf(1f)
+                for (i in 0 until bounds.size - 1) {
+                    val c = androidx.compose.ui.graphics.Color(roles.getOrElse(i) { ColRole.IGNORE }.color)
+                    drawRect(c.copy(alpha = 0.22f), topLeft = androidx.compose.ui.geometry.Offset(size.width * bounds[i], size.height * top),
+                        size = androidx.compose.ui.geometry.Size(size.width * (bounds[i + 1] - bounds[i]), size.height * (bottom - top)))
+                }
+                columns.forEach { x ->
+                    drawLine(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.geometry.Offset(size.width * x, size.height * top),
+                        androidx.compose.ui.geometry.Offset(size.width * x, size.height * bottom), strokeWidth = 5f)
+                }
+            }
         }
         val density = androidx.compose.ui.platform.LocalDensity.current
         listOf(true, false).forEach { isTop ->
@@ -488,6 +688,28 @@ private fun CropBox(b: Bitmap, top: Float, bottom: Float, onChange: (Float, Floa
             ) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(green))
                 Box(Modifier.size(28.dp).clip(CircleShape).background(green))
+            }
+        }
+        // poignées des séparateurs de colonnes, au milieu de la zone
+        columns?.forEachIndexed { i, x ->
+            Box(
+                Modifier.size(40.dp)
+                    .offset { androidx.compose.ui.unit.IntOffset(
+                        (x * wpx - with(density) { 20.dp.toPx() }).toInt(),
+                        (((top + bottom) / 2) * h - with(density) { 20.dp.toPx() }).toInt(),
+                    ) }
+                    .pointerInput(i) {
+                        androidx.compose.foundation.gestures.detectHorizontalDragGestures(onDragEnd = { onDone() }) { change, dx ->
+                            change.consume()
+                            val cur = curCols?.getOrNull(i) ?: return@detectHorizontalDragGestures
+                            onColumn(i, (cur + dx / wpx).coerceIn(0f, 1f))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+                    Text("⇔", fontSize = 13.sp, color = androidx.compose.ui.graphics.Color.Black)
+                }
             }
         }
     }

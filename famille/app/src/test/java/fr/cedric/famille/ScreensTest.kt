@@ -78,6 +78,28 @@ class ScreensTest {
             ScanEntry("3017620422003"),
         ))
     }
+    @Test fun ticketColonnes() {
+        val lines = listOf("1" to ("OEUFS AU LAIT BREBIS 2X *" to "2.03"), "" to ("Remise de -30.00% sur 2.90 Eur" to ""),
+            "4" to ("PUREE POMME DE TERRE FL *" to "10.80"), "" to ("4 x 2.70 Eur" to ""),
+            "1" to ("BREBIS FLEURS LPAST 25% *" to "8.43"), "" to ("Qte : 0.280 kg x 30.10 Eur/kg" to ""),
+            "6" to ("THON LISTAO AU NATUREL *" to "17.94"), "" to ("6 x 2.99 Eur" to ""), "1" to ("CORIANDRE BOTTE *" to "2.15"))
+        val bmp = android.graphics.Bitmap.createBitmap(600, 700, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp); c.drawColor(0xFFF4F4F0.toInt())
+        val pt = android.graphics.Paint().apply { color = 0xFF222222.toInt(); textSize = 20f; typeface = android.graphics.Typeface.MONOSPACE }
+        val rows = lines.mapIndexed { i, (q, lp) ->
+            val y = 60f + i * 36f
+            if (q.isNotBlank()) c.drawText(q, 30f, y, pt)
+            c.drawText(lp.first, 60f, y, pt)
+            if (lp.second.isNotBlank()) { c.drawText(lp.second, 440f, y, pt); c.drawText("(02)", 520f, y, pt) }
+            val ws = mutableListOf<OcrWord>()
+            if (q.isNotBlank()) ws += OcrWord(q, 30f / 600, 42f / 600)
+            var x = 60f
+            lp.first.split(" ").forEach { w -> ws += OcrWord(w, x / 600, (x + w.length * 12) / 600); x += (w.length + 1) * 12 }
+            if (lp.second.isNotBlank()) { ws += OcrWord(lp.second, 440f / 600, 500f / 600); ws += OcrWord("(02)", 520f / 600, 568f / 600) }
+            OcrRow(ws, (y - 6) / 700)
+        }
+        shot("15_ticket_colonnes") { ReceiptScreen(Modifier, demo = bmp to rows) }
+    }
     @Test fun produits() = shot("4_produits") { ProductsScreen({}) }
     @Test fun reglages() = shot("5_reglages") { SettingsScreen({}, {}) }
     @Test fun budget() = shot("6_budget") { BudgetScreen({}) }
