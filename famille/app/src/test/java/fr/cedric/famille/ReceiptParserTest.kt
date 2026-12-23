@@ -61,4 +61,33 @@ class ReceiptParserTest {
         val rows = listOf("CAFE PEROU DEME", "7.25 7.25")
         one(rows, "CAFE PEROU DEME").let { assertEquals(7.25, it.unitPrice, 0.001) }
     }
+
+    @Test fun biocoopDrumettaz() {
+        // vrai ticket Biocoop Drumettaz du 23/12/2026 (code TVA entre parenthèses, lignes « Qte : » et « 4 x 2.70 Eur »)
+        val rows = listOf(
+            "Biocoop Drumettaz", "750 Rte des Vernes", "73420 Drumettaz", "TICKET DE VENTE", "Euro (TVA)",
+            "1 OEUFS AU LAIT BREBIS 2X * 2.03 (02)", "Remise de -30.00% sur 2.90 Eur",
+            "4 PURÉE POMME DE TERRE FL * 10.80 (02)", "4 x 2.70 Eur",
+            "1 PÂTE FEUILLETÉE SANS GL * 3.30 (02)", "1 PÂTE FEUILLETÉE SANS GL * 3.30 (02)",
+            "1 BREBIS FLEURS LPAST 25% * 8.43 (02)", "Qte : 0.280 kg x 30.10 Eur/kg",
+            "1 PECORINO AFFINE ENV 1.7 * 14.29 (02)", "Qte : 0.346 kg x 41.30 Eur/kg",
+            "1 MASCARPONE SANS LACTOSE * 4.00 (02)", "1 MASCARPONE SANS LACTOSE * 4.00 (02)",
+            "6 THON LISTAO AU NATUREL * 17.94 (02)", "6 x 2.99 Eur",
+            "1 NOISETTE CHOC LAIT EQUI 3.80 (02)", "Qte : 0.128 kg x 29.70 Eur/kg",
+            "1 CORIANDRE BOTTE * 2.15 (20)",
+            "Nombre de lignes : 11", "Vous avez obtenu 0.87 Euro de remise", "soit 1.16% de votre panier",
+            "HT TVA TTC", "(02) TVA 5.50% 68.14 3.75 71.89", "(20) TVA 20.00% 1.79 0.36 2.15", "TOTAL 69.93 4.11 74.04",
+            "CARTE BLEUE 74.04", "TOTAL (Euro) 74.04", "Mercredi 23/12/2026 à 14:07:00", "Ticket N° 261223010180",
+            "Caisse N° 01", "Hote(sse) : RYAN", "(NF-525) B0108 jRvJ MAGIC 25.16.ADH",
+        )
+        val p = ReceiptParser.parse(rows)
+        assertEquals(p.joinToString { it.label }, 11, p.size)
+        assertEquals(74.04, p.sumOf { it.total }, 0.01)
+        one(rows, "OEUFS AU LAIT BREBIS 2X").let { assertEquals(2.03, it.unitPrice, 0.001) }
+        one(rows, "PURÉE POMME DE TERRE FL").let { assertEquals(4.0, it.qty, 0.001); assertEquals(2.70, it.unitPrice, 0.001) }
+        one(rows, "BREBIS FLEURS LPAST 25%").let { assertEquals("kg", it.unit); assertEquals(0.280, it.qty, 0.001); assertEquals(30.10, it.unitPrice, 0.001); assertEquals(8.43, it.total, 0.001) }
+        one(rows, "THON LISTAO AU NATUREL").let { assertEquals(6.0, it.qty, 0.001); assertEquals(2.99, it.unitPrice, 0.001) }
+        one(rows, "NOISETTE CHOC LAIT EQUI").let { assertEquals(29.70, it.unitPrice, 0.001) }
+        one(rows, "CORIANDRE BOTTE").let { assertEquals(2.15, it.unitPrice, 0.001) }
+    }
 }

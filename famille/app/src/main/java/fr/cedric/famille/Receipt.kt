@@ -102,14 +102,18 @@ object ReceiptParser {
     private val ONLY_PRICES = Regex("^\\s*" + P + "(?:\\s*€)?(?:\\s+" + P + ")?\\s*(?:€|EUR|E)?\\s*[A-Z0-9*]{0,2}\\s*$")
     // quantité en tête : « 20 un », « 0.882 kg », « 2 x », « 1 / un »
     private val LEAD = Regex("^(\\d{1,3}(?:[.,]\\d{1,3})?)[\\s/|]*(un|kg|g|pce|pc|x)?\\b[\\s/|]*(.+)$", RegexOption.IGNORE_CASE)
-    private val QTY = Regex("^(\\d{1,3})\\s*[xX*]\\s*(\\d{1,4}[.,]\\d{2})")
+    private val QTY = Regex("^(?:q(?:te|té)?\\s*:?\\s*)?(\\d{1,3})\\s*[xX*]\\s*(\\d{1,4}[.,]\\d{2})", RegexOption.IGNORE_CASE)
+    // code TVA entre parenthèses après le prix : « 3.30 (02) » (Biocoop)
+    private val VAT_CODE = Regex("(\\d[.,]\\s?\\d{2})\\s*(?:€|EUR)?\\s*\\(\\s*[0-9OoA-D]{1,2}\\s*\\)?\\s*$")
+    /** Lettres d'une ligne, sans les unités (Eur, €/kg, Qte) : sert à repérer les lignes « 4 x 2.70 Eur ». */
+    private fun letters(row: String) = row.replace(Regex("(?i)euros?|eur|kg|q(te|té)"), "").count { it.isLetter() }
     // ligne de pesée sous l'article : « 0,740 kg x 2,00 €/kg »
-    private val WEIGHT = Regex("^(\\d{1,3}[.,]\\d{1,3})\\s*kg\\s*[xX*]?\\s*(\\d{1,4}[.,]\\d{2})", RegexOption.IGNORE_CASE)
+    private val WEIGHT = Regex("^(?:q(?:te|té)?\\s*:?\\s*)?(\\d{1,3}[.,]\\d{1,3})\\s*kg\\s*[xX*]?\\s*(\\d{1,4}[.,]\\d{2})", RegexOption.IGNORE_CASE)
     private val SKIP = listOf(
         "total", "tva", "carte", "cb ", "c.b", "espece", "rendu", "monnaie", "a payer", "montant", "ticket",
         "avoir", "fidelite", "points", "ttc", "solde", "paiement", "credit", "debit", "articles", "article(s)",
         "net ", "remise", "reduction", "bon ", "caisse", "merci", "siret", "tel ", "date", "heure", "vendeur",
-        "client", "serveur", "impression", "encaiss", "ouvert", "%",
+        "client", "serveur", "impression", "encaiss", "ouvert", "nombre de lignes", "obtenu",
     )
 
     private fun num(s: String) = s.replace(" ", "").replace(",", ".").toDouble()
@@ -134,16 +138,16 @@ object ReceiptParser {
     fun parse(rowsIn: List<String>): List<Parsed> {
         val out = mutableListOf<Parsed>()
         for (raw in glue(rowsIn)) {
-            val row = raw.trim().replace(Regex("\\s+"), " ")
+            val row = raw.trim().replace(Regex("\\s+"), " ").replace(VAT_CODE, "$1")
             val n = norm(row)
             val w = WEIGHT.find(row)
-            if (w != null && row.count { it.isLetter() } <= 6 && out.isNotEmpty()) {
+            if (w != null && letters(row) <= 2 && out.isNotEmpty()) {
                 val last = out.last()
                 out[out.size - 1] = last.copy(qty = num(w.groupValues[1]), unit = "kg", unitPrice = num(w.groupValues[2]))
                 continue
             }
             val q = QTY.find(row)
-            if (q != null && row.count { it.isLetter() } < 3) {
+            if (q != null && letters(row) < 3) {
                 // « 2 x 1,25 » sur sa propre ligne : quantité et prix unitaire de l'article précédent
                 if (out.isNotEmpty()) {
                     val last = out.last()
