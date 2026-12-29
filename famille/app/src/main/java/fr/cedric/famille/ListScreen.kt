@@ -125,7 +125,13 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         onDispose { view.keepScreenOn = false }
     }
     var scanUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var liveScan by remember { mutableStateOf(false) }
+    var liveScan by rememberSaveable(listId) { mutableStateOf(false) }
+    if (liveScan) {
+        // plein écran dans l'appli (et non une fenêtre à part) : respecte les barres du téléphone
+        androidx.activity.compose.BackHandler { liveScan = false }
+        LiveScanScreen(listId, tab, onClose = { liveScan = false })
+        return
+    }
     var unknownCode by remember { mutableStateOf<Pair<String, android.net.Uri>?>(null) }
     val scanCam = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
         val u = scanUri
@@ -392,7 +398,6 @@ fun ListScreen(listId: String, onBack: () -> Unit, onRayons: (String?) -> Unit =
         }
     }
 
-    if (liveScan) LiveScanScreen(listId, tab, onClose = { liveScan = false })
     unknownCode?.let { (code, uri) ->
         var nm by remember(code) { mutableStateOf("") }
         AlertDialog(

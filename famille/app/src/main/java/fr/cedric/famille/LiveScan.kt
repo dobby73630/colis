@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -37,8 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -96,9 +95,7 @@ fun LiveScanScreen(listId: String, store: String?, onClose: () -> Unit) {
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FamilleTheme { LiveScanContent(listId, store, camera = granted, onClose = onClose, onAskPermission = { perm.launch(Manifest.permission.CAMERA) }) }
-    }
+    LiveScanContent(listId, store, camera = granted, onClose = onClose, onAskPermission = { perm.launch(Manifest.permission.CAMERA) })
 }
 
 @Composable
@@ -165,7 +162,7 @@ fun LiveScanContent(
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // ---- caméra
-        Box(Modifier.fillMaxWidth().weight(0.9f).background(Color.Black)) {
+        Box(Modifier.fillMaxWidth().weight(0.85f).clipToBounds().background(Color.Black)) {
             if (camera) CameraView(onCodes = { codes -> codes.forEach { onCode(it) } }, onCamera = { cam = it })
             else Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("La caméra n'est pas autorisée.", color = Color.White)
@@ -194,7 +191,7 @@ fun LiveScanContent(
                 Pill("Lampe", torch) { torch = !torch; cam?.cameraControl?.enableTorch(torch) }
             }
             Text(
-                "Passe les codes-barres devant le cadre, sans rien toucher",
+                "Passe les codes-barres dans le cadre",
                 color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
                     .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -314,7 +311,10 @@ private fun CameraView(onCodes: (List<String>) -> Unit, onCamera: (Camera) -> Un
         }
     }
     AndroidView(factory = { c ->
-        val view = PreviewView(c).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        val view = PreviewView(c).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE // reste dans son cadre
+        }
         val future = ProcessCameraProvider.getInstance(c)
         future.addListener({
             val provider = future.get()

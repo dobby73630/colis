@@ -101,6 +101,21 @@ class ScreensTest {
         }
         shot("15_ticket_colonnes") { ReceiptScreen(Modifier, demo = bmp to rows) }
     }
+    // ---- grand texte (réglage d'affichage du téléphone de Cédric)
+    @Config(fontScale = 1.3f) @Test fun grandTexteScan() = shot("20_grand_texte_scan") {
+        LiveScanContent("bio", "Biocoop", camera = false, onClose = {}, initial = listOf(
+            ScanEntry("3760020507350", "Poudre cacao pur (Biocoop)", "", "A", "Pas dans la liste : ajouté et coché"),
+            ScanEntry("2000000000001", status = "Inconnu · toucher pour le nommer", unknown = true)))
+    }
+    @Config(fontScale = 1.3f) @Test fun grandTexteListe() = shot("21_grand_texte_liste") { ListScreen("bio", {}) }
+    @Config(fontScale = 1.3f) @Test fun grandTexteAccueil() = shot("22_grand_texte_accueil") { Root("lists") }
+    @Config(fontScale = 1.3f) @Test fun grandTexteAgenda() = shot("23_grand_texte_agenda") { Root("agenda") }
+    @Config(fontScale = 1.3f) @Test fun grandTextePanier() = shot("24_grand_texte_panier") {
+        val d = Store.data.value
+        val its = d.items.filter { it.listId == "bio" && !it.deleted }
+        androidx.compose.material3.Surface { BasketContent(d, d.lists.first { it.id == "bio" }, its.filter { !it.checked }, its.filter { it.checked }, 25.0) {} }
+    }
+    @Config(fontScale = 1.3f) @Test fun grandTexteReglages() = shot("25_grand_texte_reglages") { SettingsScreen({}, {}) }
     @Test fun produits() = shot("4_produits") { ProductsScreen({}) }
     @Test fun reglages() = shot("5_reglages") { SettingsScreen({}, {}) }
     @Test fun budget() = shot("6_budget") { BudgetScreen({}) }
