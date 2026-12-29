@@ -27,6 +27,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Clé de signature (chiffrée dans le dépôt, mot de passe en secret)
+        env:
+          FAMILLE_CLE: ${{ secrets.FAMILLE_CLE }}
+        run: |
+          test -n "$FAMILLE_CLE" || { echo "::error::Secret FAMILLE_CLE manquant (Settings > Secrets and variables > Actions)"; exit 1; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/keystore/famille-key.enc -pass env:FAMILLE_CLE | tar xf - -C app/keystore
+
       - name: Compiler les APK
         run: |
           chmod +x gradlew
