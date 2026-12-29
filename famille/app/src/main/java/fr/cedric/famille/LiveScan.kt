@@ -182,7 +182,7 @@ fun LiveScanContent(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Scan continu" + (list?.let { " · ${it.name}" } ?: "") + (store?.let { " · $it" } ?: ""),
+                    "Scan" + (list?.let { " · ${it.name}" } ?: "") + (store?.let { " · $it" } ?: ""),
                     color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -227,9 +227,9 @@ fun LiveScanContent(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.name.ifBlank { "Code ${e.code}" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.name.ifBlank { "Code ${e.code}" }, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            e.status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            e.status, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             color = if (e.unknown) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

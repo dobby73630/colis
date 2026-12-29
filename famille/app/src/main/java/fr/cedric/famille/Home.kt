@@ -92,7 +92,7 @@ fun SyncLine() {
             null, tint = if (st == SyncState.IDLE) MaterialTheme.colorScheme.primary else col, modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(txt, fontSize = 12.sp, color = col, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(txt, fontSize = 12.sp, color = col, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
     }
 }
 
