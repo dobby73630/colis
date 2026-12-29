@@ -23,7 +23,7 @@ class ReceiptParserTest {
 
     @Test fun leclerc() {
         val rows = listOf(
-            "E.LECLERC CHAMBERY", "YAOURT NATURE X4 1,85 € 1", "OEUFS PLEIN AIR X6 2,40 € 1", "2 x 1,20",
+            "E.LECLERC", "YAOURT NATURE X4 1,85 € 1", "OEUFS PLEIN AIR X6 2,40 € 1", "2 x 1,20",
             "BANANES 1,48 € 2", "0,740 kg x 2,00 €/kg", "SOUS TOTAL 5,73 €", "TOTAL 5,73 €", "CB 5,73",
         )
         assertEquals(3, ReceiptParser.parse(rows).size)
@@ -62,10 +62,10 @@ class ReceiptParserTest {
         one(rows, "CAFE PEROU DEME").let { assertEquals(7.25, it.unitPrice, 0.001) }
     }
 
-    @Test fun biocoopDrumettaz() {
-        // vrai ticket Biocoop Drumettaz du 23/12/2026 (code TVA entre parenthèses, lignes « Qte : » et « 4 x 2.70 Eur »)
+    @Test fun biocoopReel() {
+        // vrai ticket Biocoop (code TVA entre parenthèses, lignes « Qte : » et « 4 x 2.70 Eur »)
         val rows = listOf(
-            "Biocoop Drumettaz", "750 Rte des Vernes", "73420 Drumettaz", "TICKET DE VENTE", "Euro (TVA)",
+            "Biocoop", "1 rue du Commerce", "00000 Ville", "TICKET DE VENTE", "Euro (TVA)",
             "1 OEUFS AU LAIT BREBIS 2X * 2.03 (02)", "Remise de -30.00% sur 2.90 Eur",
             "4 PURÉE POMME DE TERRE FL * 10.80 (02)", "4 x 2.70 Eur",
             "1 PÂTE FEUILLETÉE SANS GL * 3.30 (02)", "1 PÂTE FEUILLETÉE SANS GL * 3.30 (02)",
@@ -77,8 +77,8 @@ class ReceiptParserTest {
             "1 CORIANDRE BOTTE * 2.15 (20)",
             "Nombre de lignes : 11", "Vous avez obtenu 0.87 Euro de remise", "soit 1.16% de votre panier",
             "HT TVA TTC", "(02) TVA 5.50% 68.14 3.75 71.89", "(20) TVA 20.00% 1.79 0.36 2.15", "TOTAL 69.93 4.11 74.04",
-            "CARTE BLEUE 74.04", "TOTAL (Euro) 74.04", "Mercredi 23/12/2026 à 14:07:00", "Ticket N° 261223010180",
-            "Caisse N° 01", "Hote(sse) : RYAN", "(NF-525) B0108 jRvJ MAGIC 25.16.ADH",
+            "CARTE BLEUE 74.04", "TOTAL (Euro) 74.04", "Mercredi 23/12/2026 à 14:07:00", "Ticket N° 100000000001",
+            "Caisse N° 01", "Hote(sse) : CAISSE", "(NF-525) B0108 jRvJ MAGIC 25.16.ADH",
         )
         val p = ReceiptParser.parse(rows)
         assertEquals(p.joinToString { it.label }, 11, p.size)

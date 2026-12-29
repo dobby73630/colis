@@ -288,7 +288,7 @@ data class Event(
 // ------------------------------------------------------------ Données complètes
 
 data class AppData(
-    val members: List<Member> = listOf(Member("u1", "Cédric"), Member("u2", "Partenaire")),
+    val members: List<Member> = listOf(Member("u1", "Personne 1"), Member("u2", "Personne 2")),
     val lists: List<ShopList> = emptyList(),
     val items: List<Item> = emptyList(),
     val hist: List<Hist> = emptyList(),
@@ -367,7 +367,7 @@ data class AppData(
         fun initial(): AppData {
             val t = 1L // très ancien : une version distante l'emporte toujours
             return AppData(
-                members = listOf(Member("u1", "Cédric", t), Member("u2", "Partenaire", t)),
+                members = listOf(Member("u1", "Personne 1", t), Member("u2", "Personne 2", t)),
                 lists = listOf(
                     ShopList("bio", "Bio", ListType.BIO, listOf("Satoriz", "Biocoop", "Biofrais"),
                         Catalog.defaultRayons(ListType.BIO), color = 0, position = 0, updatedAt = t),

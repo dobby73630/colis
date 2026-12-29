@@ -41,7 +41,7 @@ class ScreensTest {
         Store.data.value.items.firstOrNull { it.name.startsWith("Yaourt") }?.let { Ops.toggle(it.id, null) }
         Store.me = "u1"
         val now = java.time.LocalDate.now()
-        Ops.saveEvent(Event(title = "Dentiste Félix", start = now.plusDays(2).atTime(14, 30).toMs(), assignee = "u1", createdBy = "u1", reminders = listOf(60)))
+        Ops.saveEvent(Event(title = "Dentiste", start = now.plusDays(2).atTime(14, 30).toMs(), assignee = "u1", createdBy = "u1", reminders = listOf(60)))
         Ops.saveEvent(Event(title = "Repas chez les grands-parents", start = now.plusDays(3).atStartOfDay().toMs(), allDay = true, assignee = "both", createdBy = "u1", color = 2))
         listOf("Yaourt nature x4", "Bananes", "Coca zéro 1,5 L", "Lessive").forEach { Ops.addItem("super", it) }
     }
@@ -101,7 +101,7 @@ class ScreensTest {
         }
         shot("15_ticket_colonnes") { ReceiptScreen(Modifier, demo = bmp to rows) }
     }
-    // ---- grand texte (réglage d'affichage du téléphone de Cédric)
+    // ---- grand texte
     @Config(fontScale = 1.3f) @Test fun grandTexteScan() = shot("20_grand_texte_scan") {
         LiveScanContent("bio", "Biocoop", camera = false, onClose = {}, initial = listOf(
             ScanEntry("3760020507350", "Poudre cacao pur (Biocoop)", "", "A", "Pas dans la liste : ajouté et coché"),
